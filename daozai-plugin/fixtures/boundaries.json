@@ -1,0 +1,11 @@
+{
+  "settings": {},
+  "storage": null,
+  "now": 1797316800123,
+  "sources": {
+    "default": {
+      "status": "ready",
+      "text": "{\"ok\": true, \"monitor\": \"DELL P2425D\", \"model\": \"P2425D\", \"bridge_version\": \"1.0.0\", \"brightness\": 100, \"contrast\": 25, \"sharpness\": 100, \"gains\": [100, 100, 100], \"preset\": \"custom\", \"preset_label\": \"自定义\", \"input\": \"HDMI\", \"input_code\": 17, \"presets\": [{\"id\": \"standard\", \"label\": \"标准\"}, {\"id\": \"movie\", \"label\": \"电影\"}, {\"id\": \"game\", \"label\": \"游戏\"}, {\"id\": \"warm\", \"label\": \"暖色\"}, {\"id\": \"cool\", \"label\": \"冷色\"}, {\"id\": \"custom\", \"label\": \"自定义\"}], \"scenes\": [{\"id\": \"office\", \"label\": \"日间办公\"}, {\"id\": \"reading\", \"label\": \"阅读时光\"}, {\"id\": \"cinema\", \"label\": \"影音之夜\"}, {\"id\": \"night\", \"label\": \"深夜护眼\"}], \"limits\": {\"brightness_min\": 0, \"contrast_min\": 25, \"contrast_max\": 100, \"gain_min\": 30, \"sharpness_step\": 10, \"sharpness_max\": 100}, \"updated_at\": 1797316860}"
+    }
+  }
+}

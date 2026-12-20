@@ -1,0 +1,50 @@
+{
+  "id": "p2425d.display-control",
+  "name": "P2425D 显示控制",
+  "titleAccent": "显示控制",
+  "author": "P2425D Control",
+  "version": "1.0.0",
+  "api": 1,
+  "runtime": "js",
+  "entry": "main.js",
+  "cover": "cover.png",
+  "owner": "status",
+  "capabilities": [
+    "status.page",
+    "status.canvas",
+    "action",
+    "timer",
+    "island.pinned"
+  ],
+  "permissions": {
+    "source.read": "loopback",
+    "source.write": "loopback"
+  },
+  "loopbackDefaultUrl": "http://127.0.0.1:39779/p2425d/status",
+  "writeSources": [
+    {
+      "key": "action",
+      "path": "/p2425d/action"
+    }
+  ],
+  "refreshSeconds": 5,
+  "dataVersion": 1,
+  "settings": [],
+  "statusLayout": {
+    "components": [
+      {
+        "type": "canvas"
+      }
+    ],
+    "style": {
+      "accent": "#4DA3FF",
+      "density": "compact",
+      "emphasis": "strong",
+      "surface": "card"
+    }
+  },
+  "navigationIcon": {
+    "path": "M4 5 H20 V16 H4 Z M9 20 H15 M12 16 V20 M9 9 H15 M9 12 H13",
+    "background": "#1E6FC4"
+  }
+}

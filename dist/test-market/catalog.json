@@ -1,0 +1,17 @@
+{
+  "format": 1,
+  "plugins": [
+    {
+      "id": "p2425d.display-control",
+      "name": "P2425D 显示控制",
+      "author": "P2425D Control",
+      "version": "1.0.0",
+      "size": 210764,
+      "sha256": "7e3c1af50a05f7d0cc15621f58dedbf1cda094b571e52657275a2e1d27cb0722",
+      "owner": "status",
+      "presentation": {
+        "updated_on": "2026-12-15"
+      }
+    }
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "settings": {},
+  "storage": null,
+  "now": 1797316800123,
+  "sources": {
+    "default": {
+      "status": "ready",
+      "text": "{\"ok\": false, \"monitor\": null, \"error\": \"显示器没有响应 DDC/CI 指令，请确认显示器已开机且 OSD → 其他 → DDC/CI 已开启。\", \"bridge_version\": \"1.0.0\", \"updated_at\": 1797316800}"
+    }
+  }
+}
