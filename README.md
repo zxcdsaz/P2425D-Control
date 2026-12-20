@@ -11,7 +11,7 @@
 
 三者使用同一套经过 P2425D 真机校验的 DDC/CI 逻辑：**每次写入都等待面板处理并回读实际值**；对比度下限 25、RGB 增益下限 30、锐度按 10 吸附，均已在本机实测。
 
-> **下载可执行文件**：仓库源码不包含 `dist/*.exe` 二进制（约 48 MB/个）；请到本仓库的 **Releases** 下载 `P2425D Control.exe`、`P2425D Edge.exe`、`P2425D Bridge.exe` 并放到 `dist/` 目录，或运行 `build.bat` 自行构建。`dist/test-market/` 和插件 ZIP 保留在仓库中，可直接用于下面的本地测试集市步骤。
+> **下载可执行文件**：仓库源码不包含 `dist/*.exe` 二进制（约 46 MB/个）；请到本仓库的 **Releases** 下载 `P2425D.Control.exe`、`P2425D.Edge.exe`、`P2425D.Bridge.exe`（GitHub 会把文件名中的空格显示为点，可直接运行，也可改回空格后放到 `dist/` 目录），或运行 `build.bat` 自行构建。`dist/test-market/` 和插件 ZIP 保留在仓库中，可直接用于下面的本地测试集市步骤。
 
 ![岛仔插件画布预览](assets/screenshots/plugin_online.png)
 
