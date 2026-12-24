@@ -104,6 +104,10 @@ QFrame#edgeCard {{
     border: 1px solid {E_BORDER};
     border-radius: 14px;
 }}
+QFrame#edgeCard[mode="pill"] {{
+    background: rgba(255, 255, 255, 205);
+    border: 1px solid rgba(255, 255, 255, 170);
+}}
 QFrame#edgeTile {{
     background-color: {E_TILE};
     border: 1px solid {E_TILE_BORDER};
@@ -533,12 +537,13 @@ class QuickInputButton(QAbstractButton):
         r = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
         path = QPainterPath()
         path.addRoundedRect(r, 7, 7)
-        p.fillPath(path, QColor("#223646") if self._hover else QColor("#1A2833"))
+        fill = QColor(255, 255, 255, 245 if self._hover else 195)
+        p.fillPath(path, fill)
         border = QColor(self._accent)
-        border.setAlpha(220 if self._hover else 135)
+        border.setAlpha(235 if self._hover else 160)
         p.setPen(QPen(border, 1.0))
         p.drawPath(path)
-        p.setPen(QColor("#EAF5FC"))
+        p.setPen(QColor("#10212B"))
         p.setFont(self._font)
         p.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, self._label)
         p.end()
@@ -586,17 +591,17 @@ class PillFilterButton(QAbstractButton):
         path.addRoundedRect(r, 6, 6)
         enabled = self.isEnabled()
         if self._active:
-            fill = QColor(244, 182, 94, 76 if self._hover else 58)
-            border = QColor(E_AMBER)
+            fill = QColor(244, 182, 94, 150 if self._hover else 122)
+            border = QColor("#D08E32")
             if not enabled:
                 border.setAlpha(110)
-            text_color = QColor("#FFD592") if enabled else QColor("#8B7A60")
+            text_color = QColor("#6E4100") if enabled else QColor("#95866F")
         else:
-            fill = QColor("#223646") if self._hover else QColor("#1A2833")
-            border = QColor("#3A566B" if self._hover else "#2B3B46")
-            text_color = QColor("#EFF5F7") if self._hover else QColor("#AFC2CE")
+            fill = QColor(255, 255, 255, 245 if self._hover else 190)
+            border = QColor("#9DB1BE" if self._hover else "#C2D0D8")
+            text_color = QColor("#10212B") if self._hover else QColor("#3A5361")
             if not enabled:
-                text_color = QColor("#5B6B75")
+                text_color = QColor("#93A5AE")
         p.fillPath(path, fill)
         p.setPen(QPen(border, 1.0))
         p.drawPath(path)
@@ -627,10 +632,10 @@ class PillWidget(DragSurface):
         self._dot = QLabel("●")
         self._dot.setFixedWidth(5)
         self._dot.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self._dot.setStyleSheet(f"color: {E_AMBER}; font-size: 7px;")
+        self._dot.setStyleSheet("color: #D18A2E; font-size: 7px;")
         layout.addWidget(self._dot, 0, Qt.AlignmentFlag.AlignVCenter)
         self._value = QLabel("连接中…")
-        self._value.setStyleSheet(f"color: {E_MUTED}; font-size: 10px; font-weight: 500;")
+        self._value.setStyleSheet("color: #5A6D78; font-size: 10px; font-weight: 500;")
         layout.addWidget(self._value, 0, Qt.AlignmentFlag.AlignVCenter)
         layout.addStretch(1)
         self.filter_btn = PillFilterButton(self)
@@ -663,22 +668,22 @@ class PillWidget(DragSurface):
 
     def set_connecting(self) -> None:
         self._mode = "connecting"
-        self._dot.setStyleSheet(f"color: {E_AMBER}; font-size: 7px;")
+        self._dot.setStyleSheet("color: #D18A2E; font-size: 7px;")
         self._value.setText("连接中…")
-        self._value.setStyleSheet(f"color: {E_MUTED}; font-size: 10px; font-weight: 500;")
+        self._value.setStyleSheet("color: #5A6D78; font-size: 10px; font-weight: 500;")
         self.input_btn.hide()
 
     def set_offline(self) -> None:
         self._mode = "offline"
-        self._dot.setStyleSheet(f"color: {E_RED}; font-size: 7px;")
+        self._dot.setStyleSheet("color: #C9484E; font-size: 7px;")
         self._value.setText("离线")
-        self._value.setStyleSheet(f"color: {E_RED}; font-size: 10px; font-weight: 500;")
+        self._value.setStyleSheet("color: #C9484E; font-size: 10px; font-weight: 500;")
         self.input_btn.hide()
 
     def set_online(self, brightness: int | None, preset_label: str = "", update_brightness: bool = True) -> None:
         self._mode = "online"
-        self._dot.setStyleSheet(f"color: {E_GREEN}; font-size: 7px;")
-        self._value.setStyleSheet(f"color: {E_TEXT}; font-size: 10px; font-weight: 600;")
+        self._dot.setStyleSheet("color: #1B9E6B; font-size: 7px;")
+        self._value.setStyleSheet("color: #13222C; font-size: 10px; font-weight: 600;")
         if update_brightness:
             self._brightness = brightness
             self._refresh_brightness()
@@ -785,11 +790,11 @@ class EdgeWindow(QWidget):
         self._card.dragStarted.connect(self._begin_drag)
         self._card.dragMoved.connect(self._update_drag)
         self._card.dragFinished.connect(self._end_drag)
-        shadow = QGraphicsDropShadowEffect(self._card)
-        shadow.setBlurRadius(26)
-        shadow.setOffset(0, 5)
-        shadow.setColor(QColor(0, 0, 0, 170))
-        self._card.setGraphicsEffect(shadow)
+        self._card_shadow = QGraphicsDropShadowEffect(self._card)
+        self._card_shadow.setBlurRadius(26)
+        self._card_shadow.setOffset(0, 5)
+        self._card_shadow.setColor(QColor(0, 0, 0, 170))
+        self._card.setGraphicsEffect(self._card_shadow)
 
         self._panel = self._build_panel(self._card)
         self.pill = PillWidget(self._card)
@@ -1101,6 +1106,16 @@ class EdgeWindow(QWidget):
         super().resizeEvent(event)
         self._layout_children()
 
+    def _set_card_mode(self, mode: str) -> None:
+        """收起胶囊使用白色半透明底色，展开面板使用深色卡片底色。"""
+        if self._card.property("mode") == mode:
+            return
+        self._card.setProperty("mode", mode)
+        style = self._card.style()
+        style.unpolish(self._card)
+        style.polish(self._card)
+        self._card.update()
+
     def _set_expanded(self, expanded: bool, animate: bool = True) -> None:
         if self._closing:
             return
@@ -1112,6 +1127,7 @@ class EdgeWindow(QWidget):
             self._anim = None
         self._expanded = expanded
         if expanded:
+            self._set_card_mode("panel")
             self.pill.hide()
             self._panel.show()
             self._panel.raise_()
@@ -1119,12 +1135,14 @@ class EdgeWindow(QWidget):
             self.setGeometry(target)
             self._layout_children()
             if not expanded:
+                self._set_card_mode("pill")
                 self._panel.hide()
                 self.pill.show()
                 self.pill.raise_()
             return
         if self.geometry() == target:
             if not expanded:
+                self._set_card_mode("pill")
                 self._panel.hide()
                 self.pill.show()
                 self.pill.raise_()
@@ -1141,6 +1159,7 @@ class EdgeWindow(QWidget):
     def _on_anim_finished(self) -> None:
         self._anim = None
         if not self._expanded:
+            self._set_card_mode("pill")
             self._panel.hide()
             self.pill.show()
             self.pill.raise_()
@@ -1153,6 +1172,7 @@ class EdgeWindow(QWidget):
         if self._anim is not None:
             self._anim.stop()
             self._anim = None
+            self._set_card_mode("panel" if self._expanded else "pill")
             self._layout_children()
         self._collapse_timer.stop()
         self._expand_timer.stop()

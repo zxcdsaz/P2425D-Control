@@ -196,6 +196,7 @@ def run_tests() -> None:
     check(not win._expanded, "starts collapsed")
     check(win.geometry().height() == PILL_H + 2 * SHADOW_M, "collapsed height")
     check(win.geometry().width() == PILL_W + 2 * SHADOW_M, "collapsed width compact")
+    check(win._card.property("mode") == "pill", "collapsed capsule uses light translucent card mode")
     # 快速划过胶囊主体（约 200ms）不应展开
     move_inside()
     QTest.qWait(200)
@@ -206,12 +207,14 @@ def run_tests() -> None:
     check(wait_until(lambda: win._expanded and win._anim is None, 2.5), "hover expands")
     check(win.geometry().height() == PANEL_H + 2 * SHADOW_M, "expanded height")
     check(win.geometry().width() == CARD_W + 2 * SHADOW_M, "expanded width")
+    check(win._card.property("mode") == "panel", "expanded panel uses dark card mode")
     check(abs(win.geometry().center().x() - avail.center().x()) <= 1, "top bar horizontally centered")
     check(card_rect(win.geometry()).top() == avail.top(), "top bar card flush with work-area top")
     check(win.geometry().top() == avail.top() - SHADOW_M, "shadow margin extends off-screen at top")
     QTest.qWait(2300)  # 等待之前 connect 的状态消息定时器不影响
     move_outside()
     check(wait_until(lambda: (not win._expanded) and win._anim is None, 3.0), "auto collapse after leaving")
+    check(win._card.property("mode") == "pill", "auto-collapsed capsule restores light translucent card mode")
 
     # ---------------- 固定与取消固定
     print("TEST pin")
