@@ -1,7 +1,8 @@
 """桌面浮条版真实界面测试（会短暂修改并恢复显示器参数）。
 
 覆盖：悬停展开/移开收起、固定与取消固定、三个滑条真实点击提交、预设与场景按钮、
-四个吸附边的几何定位、设置持久化。运行：python tools/edge_interaction_test.py
+展开面板与收起胶囊的显示器接口切换（确认弹窗、快捷按钮）、四个吸附边的几何定位、
+拖动移动与自动吸附、设置持久化。运行：python tools/edge_interaction_test.py
 """
 from __future__ import annotations
 
@@ -16,12 +17,16 @@ sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 os.environ["P2425D_NO_TRAY"] = "1"
 os.environ["P2425D_NO_BRIDGE"] = "1"
 
+from p2425d.app import _enable_dpi_awareness, _install_excepthook
+
+_enable_dpi_awareness()
+_install_excepthook()
+
 from PySide6.QtCore import QEvent, QPoint, QPointF, QTimer, Qt
 from PySide6.QtGui import QCursor, QGuiApplication, QMouseEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QMenu
 
-from p2425d.app import _install_excepthook
 from p2425d.capabilities import VCP_BRIGHTNESS, VCP_CONTRAST, VCP_SHARPNESS
 from p2425d.controller import WriteResult
 from p2425d.store import AppStore
@@ -37,7 +42,6 @@ from p2425d.ui.edge_window import (
     apply_edge_theme,
 )
 
-_install_excepthook()
 QGuiApplication.setHighDpiScaleFactorRoundingPolicy(Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
 app = QApplication(sys.argv)
 app.setApplicationName("P2425D 桌面浮条测试")
@@ -227,7 +231,7 @@ def run_tests() -> None:
     check(res is not None and res.ok and res.actual == target, f"brightness click commits {target}")
     check(wait_until(lambda: win._state.brightness == target, 3.0), "state brightness updated")
     check(win.brightness_slider.value == target, "brightness slider shows readback")
-    check(f"亮度 {target}%" in win.pill._value.text(), "collapsed pill follows brightness")
+    check(win.pill._value.text() == f"{target}%", f"collapsed pill follows brightness ({win.pill._value.text()!r})")
     res = set_value(VCP_BRIGHTNESS, orig["brightness"])
     check(res is not None and res.ok and res.actual == orig["brightness"], "brightness restore")
 
@@ -337,6 +341,49 @@ def run_tests() -> None:
         win.controller.set_input = real_set_input
     QTest.qWait(120)
     move_inside()
+
+    # ---------------- 收起胶囊上的接口快捷切换
+    print("TEST collapsed pill quick input switch")
+    win._set_pinned(False)
+    move_outside()
+    check(wait_until(lambda: (not win._expanded) and win._anim is None, 3.0), "collapse before quick input test")
+    QTest.qWait(120)
+    quick_btn = win.pill.input_btn
+    check(quick_btn.isVisible() and quick_btn.text() == "HDMI", f"collapsed pill shows quick input badge ({quick_btn.text()!r})")
+    check(win.pill.width() == PILL_W and win.pill._value.text() == f"{orig['brightness']}%", f"collapsed pill stays 98px with brightness only + input badge ({win.pill._value.text()!r})")
+
+    # 悬停在快捷按钮上不展开胶囊
+    QCursor.setPos(quick_btn.mapToGlobal(quick_btn.rect().center()))
+    QTest.qWait(700)
+    check((not win._expanded) and win._cursor_over_quick_input(), "hovering quick input badge keeps pill collapsed")
+
+    # 取消快捷切换：保持收起、不写入
+    before = len(results)
+    QTimer.singleShot(220, lambda: close_modal(False))
+    QTest.mouseClick(quick_btn, Qt.MouseButton.LeftButton)
+    QTest.qWait(120)
+    check((not win._expanded) and len(results) == before and win._pending_input is None, "quick input cancel stays collapsed and does not write")
+    check(quick_btn.text() == "HDMI", "quick badge label unchanged after cancel")
+
+    # 接受快捷切换（同样用桩替换 controller.set_input，避免真机切到无信号接口）
+    quick_calls: list[int] = []
+    win.controller.set_input = lambda code: quick_calls.append(code)
+    try:
+        QTimer.singleShot(220, lambda: close_modal(True))
+        QTest.mouseClick(quick_btn, Qt.MouseButton.LeftButton)
+        QTest.qWait(120)
+        check((not win._expanded) and quick_calls == [inactive_code], f"quick input badge toggles to next input {inactive_code} -> {quick_calls}")
+        check(win._pending_input == inactive_code, "quick input pending tracked")
+        check(quick_btn.text() == "DP", f"quick badge shows pending target short label ({quick_btn.text()!r})")
+        fake_result = WriteResult(kind="input", ok=True, input_code=inactive_code, actual=inactive_code, target_label=inactive_label)
+        win._on_write_finished(fake_result)
+        QTest.qWait(100)
+        check(win._pending_input is None and quick_btn.text() == "HDMI", f"quick badge returns to actual input after finish ({quick_btn.text()!r})")
+    finally:
+        win.controller.set_input = real_set_input
+    QTest.qWait(100)
+    move_inside()
+    check(wait_until(lambda: win._expanded and win._anim is None, 2.5), "expand from quick badge test")
 
     # ---------------- 吸附边几何
     print("TEST edge docking")

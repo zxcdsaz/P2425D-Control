@@ -17,11 +17,12 @@ from PySide6.QtGui import QCursor, QGuiApplication
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
-from p2425d.app import _install_excepthook
+from p2425d.app import _enable_dpi_awareness, _install_excepthook
 from p2425d.store import AppStore
 from p2425d.ui import icons
 from p2425d.ui.edge_window import EdgeWindow, apply_edge_theme
 
+_enable_dpi_awareness()
 _install_excepthook()
 QGuiApplication.setHighDpiScaleFactorRoundingPolicy(Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
 app = QApplication(sys.argv)

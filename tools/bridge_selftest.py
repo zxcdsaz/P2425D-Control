@@ -14,10 +14,12 @@ from pathlib import Path
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from p2425d.app import _enable_dpi_awareness  # noqa: E402
 from p2425d.bridge import BridgeServer  # noqa: E402
 
 
 def main() -> int:
+    _enable_dpi_awareness()
     server = BridgeServer(port=0)
     port = server.start()
     base = f"http://127.0.0.1:{port}"

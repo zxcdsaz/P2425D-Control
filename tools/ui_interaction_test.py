@@ -21,7 +21,7 @@ from PySide6.QtGui import QGuiApplication
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QDialog, QPushButton
 
-from p2425d.app import _install_excepthook
+from p2425d.app import _enable_dpi_awareness, _install_excepthook
 from p2425d.capabilities import VCP_BRIGHTNESS, VCP_CONTRAST, VCP_SHARPNESS
 from p2425d.controller import WriteResult
 from p2425d.store import AppStore
@@ -32,6 +32,7 @@ from p2425d.ui.pages import base as base_mod
 from p2425d.ui.pages import scenes as scenes_mod
 from p2425d.ui.widgets import SceneCard
 
+_enable_dpi_awareness()
 _install_excepthook()
 QGuiApplication.setHighDpiScaleFactorRoundingPolicy(Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
 app = QApplication(sys.argv)

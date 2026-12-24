@@ -21,6 +21,26 @@ def _write_crash_log(text: str) -> None:
         pass
 
 
+def _enable_dpi_awareness() -> None:
+    """与打包 EXE 的 manifest 一致，声明 per-monitor DPI aware。
+
+    未声明时 Windows 的 DPI 虚拟化可能让 dxva2 枚举不到物理显示器（源码运行时尤其明显）。
+    """
+    if sys.platform != "win32":
+        return
+    try:
+        import ctypes
+
+        ctypes.windll.shcore.SetProcessDpiAwareness(2)  # PROCESS_PER_MONITOR_DPI_AWARE
+    except Exception:
+        try:
+            import ctypes
+
+            ctypes.windll.user32.SetProcessDPIAware()
+        except Exception:
+            pass
+
+
 def _install_excepthook() -> None:
     def hook(exc_type, exc_value, exc_tb):
         text = "".join(traceback.format_exception(exc_type, exc_value, exc_tb))
@@ -41,6 +61,7 @@ def main(argv: list[str] | None = None) -> int:
     no_bridge = "--no-bridge" in args or bool(os.environ.get("P2425D_NO_BRIDGE"))
     qt_args = [sys.argv[0]] + [arg for arg in args if arg != "--no-bridge"]
 
+    _enable_dpi_awareness()
     _install_excepthook()
     try:
         from PySide6.QtCore import Qt

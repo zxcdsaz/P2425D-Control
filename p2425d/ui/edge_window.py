@@ -20,7 +20,7 @@ from PySide6.QtCore import (
     QTimer,
     Signal,
 )
-from PySide6.QtGui import QColor, QCursor, QFont, QGuiApplication, QPainter, QPainterPath, QPen
+from PySide6.QtGui import QColor, QCursor, QFont, QFontMetrics, QGuiApplication, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (
     QAbstractButton,
     QApplication,
@@ -449,23 +449,95 @@ class DragSurface(QFrame):
         event.accept()
 
 
+def _short_input_label(label: str) -> str:
+    low = label.lower()
+    if low.startswith("displayport"):
+        return "DP"
+    if low.startswith("hdmi"):
+        return "HDMI"
+    if low.startswith("usb-c"):
+        return "USB-C"
+    if low.startswith("vga"):
+        return "VGA"
+    return label[:5]
+
+
+class QuickInputButton(QAbstractButton):
+    """收起胶囊上的接口快捷切换按钮（显示当前接口的短标签）。"""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._label = "HDMI"
+        self._accent = QColor(E_GREEN)
+        self._hover = False
+        self._font = QFont("Microsoft YaHei UI")
+        self._font.setPixelSize(9)
+        self._font.setWeight(QFont.Weight.DemiBold)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
+        self._sync_size()
+
+    def text(self) -> str:
+        return self._label
+
+    def set_display(self, label: str, accent: str) -> None:
+        self._label = label
+        self._accent = QColor(accent)
+        self._sync_size()
+        self.update()
+
+    def _sync_size(self) -> None:
+        fm = QFontMetrics(self._font)
+        width = max(22, fm.horizontalAdvance(self._label) + 10)
+        self.setFixedSize(width, 18)
+
+    def enterEvent(self, event) -> None:
+        self._hover = True
+        self.update()
+        super().enterEvent(event)
+
+    def leaveEvent(self, event) -> None:
+        self._hover = False
+        self.update()
+        super().leaveEvent(event)
+
+    def paintEvent(self, event) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        r = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+        path = QPainterPath()
+        path.addRoundedRect(r, 7, 7)
+        p.fillPath(path, QColor("#223646") if self._hover else QColor("#1A2833"))
+        border = QColor(self._accent)
+        border.setAlpha(220 if self._hover else 135)
+        p.setPen(QPen(border, 1.0))
+        p.drawPath(path)
+        p.setPen(QColor("#EAF5FC"))
+        p.setFont(self._font)
+        p.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, self._label)
+        p.end()
+
+
 class PillWidget(DragSurface):
-    """收起状态：一枚极窄小胶囊，只保留图标、连接状态点和亮度读数。"""
+    """收起状态：极窄小胶囊，显示图标、状态点、亮度百分比与接口快捷切换。"""
+
+    quickInputClicked = Signal()
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(8, 0, 8, 0)
+        layout.setContentsMargins(6, 0, 6, 0)
         layout.setSpacing(3)
 
         logo = QLabel()
-        logo.setFixedSize(14, 14)
-        logo.setPixmap(icons.app_pixmap(14, 2.0))
+        logo.setFixedSize(12, 12)
+        logo.setPixmap(icons.app_pixmap(12, 2.0))
         logo.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         layout.addWidget(logo, 0, Qt.AlignmentFlag.AlignVCenter)
 
         self._dot = QLabel("●")
-        self._dot.setFixedWidth(6)
+        self._dot.setFixedWidth(5)
         self._dot.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._dot.setStyleSheet(f"color: {E_AMBER}; font-size: 7px;")
         layout.addWidget(self._dot, 0, Qt.AlignmentFlag.AlignVCenter)
@@ -473,6 +545,11 @@ class PillWidget(DragSurface):
         self._value.setStyleSheet(f"color: {E_MUTED}; font-size: 10px; font-weight: 500;")
         layout.addWidget(self._value, 0, Qt.AlignmentFlag.AlignVCenter)
         layout.addStretch(1)
+        self.input_btn = QuickInputButton(self)
+        self.input_btn.setToolTip("点击快速切换显示器接口")
+        self.input_btn.clicked.connect(lambda checked=False: self.quickInputClicked.emit())
+        self.input_btn.hide()
+        layout.addWidget(self.input_btn, 0, Qt.AlignmentFlag.AlignVCenter)
         for child in (self._dot, self._value):
             child.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         self._mode = "connecting"
@@ -483,12 +560,14 @@ class PillWidget(DragSurface):
         self._dot.setStyleSheet(f"color: {E_AMBER}; font-size: 7px;")
         self._value.setText("连接中…")
         self._value.setStyleSheet(f"color: {E_MUTED}; font-size: 10px; font-weight: 500;")
+        self.input_btn.hide()
 
     def set_offline(self) -> None:
         self._mode = "offline"
         self._dot.setStyleSheet(f"color: {E_RED}; font-size: 7px;")
         self._value.setText("离线")
         self._value.setStyleSheet(f"color: {E_RED}; font-size: 10px; font-weight: 500;")
+        self.input_btn.hide()
 
     def set_online(self, brightness: int | None, preset_label: str = "", update_brightness: bool = True) -> None:
         self._mode = "online"
@@ -497,6 +576,14 @@ class PillWidget(DragSurface):
         if update_brightness:
             self._brightness = brightness
             self._refresh_brightness()
+
+    def set_input_info(self, current_label: str | None, next_label: str | None = None, accent: str = E_GREEN) -> None:
+        if not current_label or not next_label:
+            self.input_btn.hide()
+            return
+        self.input_btn.set_display(_short_input_label(current_label), accent)
+        self.input_btn.setToolTip(f"当前接口：{current_label} · 点击快速切换到 {next_label}（会先确认）")
+        self.input_btn.show()
 
     def preview_brightness(self, value: int) -> None:
         if self._mode != "online":
@@ -508,7 +595,7 @@ class PillWidget(DragSurface):
         if self._brightness is None:
             self._value.setText("—")
         else:
-            self._value.setText(f"亮度 {self._brightness}%")
+            self._value.setText(f"{self._brightness}%")
 
 
 # --------------------------------------------------------------------------- 主窗口
@@ -603,6 +690,7 @@ class EdgeWindow(QWidget):
         self.pill.dragStarted.connect(self._begin_drag)
         self.pill.dragMoved.connect(self._update_drag)
         self.pill.dragFinished.connect(self._end_drag)
+        self.pill.quickInputClicked.connect(self._quick_switch_input)
 
         # 首次布局尺寸
         self.resize(WIN_W_MIN, WIN_H_PILL)
@@ -1010,6 +1098,14 @@ class EdgeWindow(QWidget):
     def _cursor_inside(self) -> bool:
         return self.frameGeometry().contains(QCursor.pos())
 
+    def _cursor_over_quick_input(self) -> bool:
+        if self._expanded or not self.pill.isVisible():
+            return False
+        btn = self.pill.input_btn
+        if not btn.isVisible():
+            return False
+        return btn.rect().contains(btn.mapFromGlobal(QCursor.pos()))
+
     def _poll_hover(self) -> None:
         if not self.isVisible() or self._closing or self._anim is not None or self._menu_open or self._drag_active:
             return
@@ -1017,6 +1113,9 @@ class EdgeWindow(QWidget):
         if inside:
             self._collapse_timer.stop()
             if not self._expanded:
+                # 悬停在收起胶囊的接口快捷按钮上时保持收起，方便直接点击切换
+                if self._cursor_over_quick_input():
+                    return
                 self._set_expanded(True, animate=True)
             return
         if not self._expanded:
@@ -1090,6 +1189,7 @@ class EdgeWindow(QWidget):
             self._retry_btn.hide()
             if self._writes_inflight == 0 and not self._connecting:
                 self._set_footer("读数来自显示器回读", "muted", persist=True)
+            self._sync_pill_input()
             return
         self._subtitle.setText("显示控制 · 未连接")
         self.pill.set_offline()
@@ -1165,6 +1265,7 @@ class EdgeWindow(QWidget):
             )
         else:
             self.pill.set_offline()
+        self._sync_pill_input()
 
     # ------------------------------------------------------------------ 显示器接口（输入源）
     def _rebuild_input_chips(self, info: MonitorInfo | None) -> None:
@@ -1208,6 +1309,34 @@ class EdgeWindow(QWidget):
             label = self._input_label_for(code)
             chip.setToolTip("当前正在使用这个显示器接口" if selected else f"点击切换到 {label}（会先确认）")
 
+    def _sync_pill_input(self) -> None:
+        """同步收起胶囊上的接口快捷按钮。"""
+        if not self._link_ok or self._state is None or self._info is None or len(self._info.inputs) < 2:
+            self.pill.set_input_info(None, None)
+            return
+        inputs = self._info.inputs
+        code = self._pending_input if self._pending_input is not None else self._state.input_code
+        idx = next((i for i, opt in enumerate(inputs) if opt.code == code), 0)
+        current = inputs[idx]
+        next_option = inputs[(idx + 1) % len(inputs)]
+        accent = EDGE_INPUT_ACCENTS.get(current.code, E_BLUE)
+        self.pill.set_input_info(current.label, next_option.label, accent)
+
+    def _next_input_code(self) -> int | None:
+        if self._info is None or len(self._info.inputs) < 2:
+            return None
+        inputs = self._info.inputs
+        code = self._pending_input
+        if code is None and self._state is not None:
+            code = self._state.input_code
+        idx = next((i for i, opt in enumerate(inputs) if opt.code == code), 0)
+        return inputs[(idx + 1) % len(inputs)].code
+
+    def _quick_switch_input(self) -> None:
+        code = self._next_input_code()
+        if code is not None:
+            self._on_input_clicked(code)
+
     def _on_input_clicked(self, code: int) -> None:
         if self._pending_input is not None or self._pending_preset is not None or self._scene_busy:
             return
@@ -1239,6 +1368,7 @@ class EdgeWindow(QWidget):
             return
         self._pending_input = code
         self._sync_input_chips()
+        self._sync_pill_input()
         self._set_footer(f"正在切换到「{label}」…", "info")
         self.controller.set_input(code)
 

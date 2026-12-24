@@ -664,6 +664,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--version", action="version", version=__version__)
     args = parser.parse_args(argv)
 
+    from .app import _enable_dpi_awareness
+
+    _enable_dpi_awareness()
     server = BridgeServer(args.host, args.port, verbose=args.verbose)
     try:
         port = server.start()

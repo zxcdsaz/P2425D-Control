@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QPoint, Qt
-from PySide6.QtGui import QColor, QFont
+from PySide6.QtGui import QColor, QFont, QGuiApplication
 from PySide6.QtWidgets import (
     QDialog,
     QFrame,
@@ -144,7 +144,17 @@ class _BaseDialog(QDialog):
         parent = self.parentWidget()
         if parent is not None:
             center = parent.window().frameGeometry().center()
-            self.move(center.x() - self.width() // 2, center.y() - self.height() // 2)
+        else:
+            screen0 = QGuiApplication.primaryScreen()
+            center = screen0.availableGeometry().center() if screen0 is not None else QPoint(0, 0)
+        x = center.x() - self.width() // 2
+        y = center.y() - self.height() // 2
+        screen = QGuiApplication.screenAt(center) or QGuiApplication.primaryScreen()
+        if screen is not None:
+            avail = screen.availableGeometry()
+            x = max(avail.x(), min(avail.x() + avail.width() - self.width(), x))
+            y = max(avail.y(), min(avail.y() + avail.height() - self.height(), y))
+        self.move(x, y)
         self.activateWindow()
 
 

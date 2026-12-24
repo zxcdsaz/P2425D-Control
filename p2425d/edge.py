@@ -6,7 +6,7 @@ import sys
 import traceback
 
 from . import __version__
-from .app import _install_excepthook, _write_crash_log
+from .app import _enable_dpi_awareness, _install_excepthook, _write_crash_log
 from .bridge import start_bridge_from_env
 
 
@@ -18,6 +18,7 @@ def main(argv: list[str] | None = None) -> int:
     no_bridge = "--no-bridge" in args or bool(os.environ.get("P2425D_NO_BRIDGE"))
     qt_args = [sys.argv[0]] + [a for a in args if a != "--no-bridge"]
 
+    _enable_dpi_awareness()
     _install_excepthook()
     try:
         from PySide6.QtCore import Qt

@@ -316,8 +316,17 @@ def enumerate_displays() -> list[DDCDevice]:
         return True
 
     cb = api.enum_proc_type(callback)
-    ctypes.set_last_error(0)
-    ok = api.user32.EnumDisplayMonitors(None, None, cb, 0)
+    ok = True
+    # Windows 在刚加载 dxva2 或显示器刚从睡眠唤醒时，第一次枚举偶尔会返回 0 台物理显示器；
+    # 短暂重试即可拿到稳定结果，避免启动时误报“没有找到显示器”。
+    for attempt in range(3):
+        found.clear()
+        ctypes.set_last_error(0)
+        ok = api.user32.EnumDisplayMonitors(None, None, cb, 0)
+        if found:
+            return found
+        if attempt < 2:
+            time.sleep(0.12)
     if not ok and not found:
         raise DDCError("无法枚举显示器：" + _format_win_error(ctypes.get_last_error()))
     return found
