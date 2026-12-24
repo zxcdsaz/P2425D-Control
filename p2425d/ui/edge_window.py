@@ -43,6 +43,7 @@ from ..capabilities import (
     VCP_SHARPNESS,
     MonitorInfo,
 )
+from ..color_filter import ColorFilterState, read_color_filter_state, toggle_color_filter
 from ..controller import DDCController, MonitorState, WriteResult
 from ..scenes import BUILTIN_SCENES, Scene, scene_matches
 from ..store import AppStore
@@ -58,6 +59,7 @@ PILL_W = 98           # 收起胶囊的逻辑宽度（约为展开面板的四�
 PILL_H = 28
 PANEL_H = 436         # 比旧版 +60：底部增加「显示器接口」切换区
 SHADOW_M = 14         # 窗口四周留给阴影的透明边距
+HOVER_EXPAND_DELAY_MS = 450  # 胶囊悬停停留多久才展开（避免鼠标划过误触）
 WIN_W_MIN = PILL_W + 2 * SHADOW_M
 WIN_W_MAX = CARD_W + 2 * SHADOW_M
 WIN_H_PILL = PILL_H + 2 * SHADOW_M
@@ -131,6 +133,29 @@ QPushButton#edgeLinkBtn {{
 }}
 QPushButton#edgeLinkBtn:hover {{
     color: #C0E0FF;
+}}
+QPushButton#edgeFilterBtn {{
+    background-color: transparent;
+    border: 1px solid #2B3B46;
+    border-radius: 8px;
+    color: #AFC2CE;
+    font-size: 11px;
+    font-weight: 600;
+    padding: 0px 6px;
+}}
+QPushButton#edgeFilterBtn:hover {{
+    background-color: #1D2B34;
+    border-color: #31444F;
+    color: #EFF5F7;
+}}
+QPushButton#edgeFilterBtn:checked {{
+    background-color: {qss_rgba(E_AMBER, 34)};
+    border-color: {qss_rgba(E_AMBER, 125)};
+    color: #FFD592;
+}}
+QPushButton#edgeFilterBtn:disabled {{
+    color: #5B6B75;
+    border-color: #1E2A32;
 }}
 """
 
@@ -644,6 +669,7 @@ class EdgeWindow(QWidget):
         self._pending_preset: str | None = None
         self._pending_input: int | None = None
         self._scene_busy = False
+        self._color_filter: ColorFilterState = ColorFilterState()
         self._footer_token = 0
 
         self._tray: QSystemTrayIcon | None = None
@@ -657,6 +683,7 @@ class EdgeWindow(QWidget):
 
         self._build_ui()
         self._build_timers()
+        self._refresh_color_filter_ui()
         self._connect_controller()
         self._build_tray()
 
@@ -685,7 +712,7 @@ class EdgeWindow(QWidget):
 
         self._panel = self._build_panel(self._card)
         self.pill = PillWidget(self._card)
-        self.pill.setToolTip("P2425D 显示控制 · 悬停展开，按住拖动可移动位置，右键更多")
+        self.pill.setToolTip("P2425D 显示控制 · 悬停片刻展开，按住拖动可移动位置，右键更多")
         self.pill.menuRequested.connect(self._open_menu)
         self.pill.dragStarted.connect(self._begin_drag)
         self.pill.dragMoved.connect(self._update_drag)
@@ -735,6 +762,15 @@ class EdgeWindow(QWidget):
         self._subtitle.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         h.addLayout(titles)
         h.addStretch(1)
+        self._filter_btn = QPushButton("滤镜")
+        self._filter_btn.setObjectName("edgeFilterBtn")
+        self._filter_btn.setFixedSize(46, 24)
+        self._filter_btn.setCheckable(True)
+        self._filter_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._filter_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self._filter_btn.setToolTip("系统颜色滤镜")
+        self._filter_btn.clicked.connect(self._on_filter_clicked)
+        h.addWidget(self._filter_btn, 0, Qt.AlignmentFlag.AlignVCenter)
         self._pin_btn = QPushButton()
         self._pin_btn.setObjectName("edgeIconBtn")
         self._pin_btn.setFixedSize(28, 28)
@@ -986,6 +1022,7 @@ class EdgeWindow(QWidget):
     def _set_expanded(self, expanded: bool, animate: bool = True) -> None:
         if self._closing:
             return
+        self._expand_timer.stop()
         expanded = bool(expanded)
         target = self._target_geometry(expanded)
         if self._anim is not None:
@@ -1036,6 +1073,7 @@ class EdgeWindow(QWidget):
             self._anim = None
             self._layout_children()
         self._collapse_timer.stop()
+        self._expand_timer.stop()
         self._drag_active = True
         self._drag_moved = False
         self._drag_press = QPoint(global_pos)
@@ -1084,6 +1122,10 @@ class EdgeWindow(QWidget):
         self._hover_timer = QTimer(self)
         self._hover_timer.setInterval(110)
         self._hover_timer.timeout.connect(self._poll_hover)
+        self._expand_timer = QTimer(self)
+        self._expand_timer.setSingleShot(True)
+        self._expand_timer.setInterval(HOVER_EXPAND_DELAY_MS)
+        self._expand_timer.timeout.connect(self._try_expand)
         self._collapse_timer = QTimer(self)
         self._collapse_timer.setSingleShot(True)
         self._collapse_timer.setInterval(520)
@@ -1091,6 +1133,7 @@ class EdgeWindow(QWidget):
         self._auto_timer = QTimer(self)
         self._auto_timer.setInterval(5000)
         self._auto_timer.timeout.connect(self._auto_refresh)
+        self._auto_timer.timeout.connect(self._refresh_color_filter_ui)
 
     def _interacting(self) -> bool:
         return any(slider.is_dragging for slider in (self.brightness_slider, self.contrast_slider, self.sharpness_slider))
@@ -1106,8 +1149,17 @@ class EdgeWindow(QWidget):
             return False
         return btn.rect().contains(btn.mapFromGlobal(QCursor.pos()))
 
+    def _try_expand(self) -> None:
+        if self._closing or self._expanded or self._anim is not None or self._menu_open or self._drag_active:
+            return
+        if not self.isVisible() or not self._cursor_inside() or self._cursor_over_quick_input():
+            return
+        self._refresh_color_filter_ui()
+        self._set_expanded(True, animate=True)
+
     def _poll_hover(self) -> None:
         if not self.isVisible() or self._closing or self._anim is not None or self._menu_open or self._drag_active:
+            self._expand_timer.stop()
             return
         inside = self._cursor_inside()
         if inside:
@@ -1115,9 +1167,12 @@ class EdgeWindow(QWidget):
             if not self._expanded:
                 # 悬停在收起胶囊的接口快捷按钮上时保持收起，方便直接点击切换
                 if self._cursor_over_quick_input():
-                    return
-                self._set_expanded(True, animate=True)
+                    self._expand_timer.stop()
+                elif not self._expand_timer.isActive():
+                    # 胶囊主体需要停留一段时间才展开，快速划过不会误触
+                    self._expand_timer.start()
             return
+        self._expand_timer.stop()
         if not self._expanded:
             self._collapse_timer.stop()
             return
@@ -1337,6 +1392,31 @@ class EdgeWindow(QWidget):
         if code is not None:
             self._on_input_clicked(code)
 
+    # ------------------------------------------------------------------ 系统颜色滤镜
+    def _refresh_color_filter_ui(self) -> None:
+        self._set_color_filter_state_ui(read_color_filter_state())
+
+    def _set_color_filter_state_ui(self, state: ColorFilterState) -> None:
+        self._color_filter = state
+        btn = self._filter_btn
+        btn.setEnabled(state.supported)
+        btn.blockSignals(True)
+        btn.setChecked(state.active)
+        btn.blockSignals(False)
+        if not state.supported:
+            btn.setToolTip("当前系统没有可用的颜色滤镜设置")
+        elif state.active:
+            btn.setToolTip(f"系统颜色滤镜：已开启（{state.filter_label}）· 点击关闭（快捷键 Win+Ctrl+C）")
+        else:
+            btn.setToolTip(
+                f"系统颜色滤镜：已关闭 · 点击开启（当前类型：{state.filter_label}，快捷键 Win+Ctrl+C）"
+            )
+
+    def _on_filter_clicked(self, *args) -> None:
+        ok, message, state = toggle_color_filter()
+        self._set_color_filter_state_ui(state)
+        self._set_footer(message, "success" if ok else "error")
+
     def _on_input_clicked(self, code: int) -> None:
         if self._pending_input is not None or self._pending_preset is not None or self._scene_busy:
             return
@@ -1505,6 +1585,16 @@ class EdgeWindow(QWidget):
         pin.setCheckable(True)
         pin.setChecked(self._pinned)
         pin.triggered.connect(self._set_pinned)
+        filter_state = read_color_filter_state()
+        if filter_state.supported and filter_state.hotkey_enabled:
+            filter_label = "关闭系统颜色滤镜" if filter_state.active else "开启系统颜色滤镜"
+        elif filter_state.supported:
+            filter_label = "系统颜色滤镜（需先在 Windows 设置开启快捷键）"
+        else:
+            filter_label = "系统颜色滤镜不可用"
+        filter_act = menu.addAction(filter_label)
+        filter_act.setEnabled(filter_state.supported and filter_state.hotkey_enabled)
+        filter_act.triggered.connect(self._on_filter_clicked)
         sub = menu.addMenu("吸附到屏幕边缘")
         for edge, label in EDGES:
             act = sub.addAction(label)
@@ -1524,6 +1614,8 @@ class EdgeWindow(QWidget):
     def _open_menu(self, global_pos: QPoint) -> None:
         self._menu_open = True
         self._collapse_timer.stop()
+        self._expand_timer.stop()
+        self._refresh_color_filter_ui()
         try:
             menu = QMenu(self)
             self._populate_menu(menu, include_visibility=False)
@@ -1537,6 +1629,7 @@ class EdgeWindow(QWidget):
         tray = QSystemTrayIcon(icons.app_icon(), self)
         tray.setToolTip("P2425D 桌面浮条")
         menu = QMenu(self)
+        menu.aboutToShow.connect(self._refresh_color_filter_ui)
         menu.aboutToShow.connect(lambda: self._populate_menu(menu, include_visibility=True))
         self._tray_menu = menu
         self._tray = tray
@@ -1564,6 +1657,7 @@ class EdgeWindow(QWidget):
         self._closing = True
         self._allow_close = True
         self._hover_timer.stop()
+        self._expand_timer.stop()
         self._collapse_timer.stop()
         self._auto_timer.stop()
         if self._tray is not None:
@@ -1582,6 +1676,7 @@ class EdgeWindow(QWidget):
 
     def hideEvent(self, event) -> None:
         self._collapse_timer.stop()
+        self._expand_timer.stop()
         self._hover_timer.stop()
         super().hideEvent(event)
 
@@ -1593,6 +1688,7 @@ class EdgeWindow(QWidget):
             return
         self._closing = True
         self._hover_timer.stop()
+        self._expand_timer.stop()
         self._collapse_timer.stop()
         self._auto_timer.stop()
         if self._tray is not None:

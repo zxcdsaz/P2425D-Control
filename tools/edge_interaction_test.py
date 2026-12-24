@@ -1,6 +1,6 @@
 """桌面浮条版真实界面测试（会短暂修改并恢复显示器参数）。
 
-覆盖：悬停展开/移开收起、固定与取消固定、三个滑条真实点击提交、预设与场景按钮、
+覆盖：悬停停留展开/快速划过不展开/移开收起、固定与取消固定、三个滑条真实点击提交、预设与场景按钮、
 展开面板与收起胶囊的显示器接口切换（确认弹窗、快捷按钮）、四个吸附边的几何定位、
 拖动移动与自动吸附、设置持久化。运行：python tools/edge_interaction_test.py
 """
@@ -28,6 +28,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QMenu
 
 from p2425d.capabilities import VCP_BRIGHTNESS, VCP_CONTRAST, VCP_SHARPNESS
+from p2425d.color_filter import read_color_filter_state
 from p2425d.controller import WriteResult
 from p2425d.store import AppStore
 from p2425d.ui import icons
@@ -191,6 +192,12 @@ def run_tests() -> None:
     check(not win._expanded, "starts collapsed")
     check(win.geometry().height() == PILL_H + 2 * SHADOW_M, "collapsed height")
     check(win.geometry().width() == PILL_W + 2 * SHADOW_M, "collapsed width compact")
+    # 快速划过胶囊主体（约 200ms）不应展开
+    move_inside()
+    QTest.qWait(200)
+    move_outside()
+    QTest.qWait(650)
+    check(not win._expanded, "quick pass-over does not expand pill")
     move_inside()
     check(wait_until(lambda: win._expanded and win._anim is None, 2.5), "hover expands")
     check(win.geometry().height() == PANEL_H + 2 * SHADOW_M, "expanded height")
@@ -385,6 +392,31 @@ def run_tests() -> None:
     move_inside()
     check(wait_until(lambda: win._expanded and win._anim is None, 2.5), "expand from quick badge test")
 
+    # ---------------- 系统颜色滤镜
+    print("TEST system color filter toggle")
+    cf0 = read_color_filter_state()
+    if cf0.supported and cf0.hotkey_enabled:
+        QTest.qWait(100)
+        check(win._filter_btn.isEnabled(), "filter button enabled")
+        check(win._filter_btn.isChecked() == cf0.active, "filter button reflects initial state")
+        QTest.mouseClick(win._filter_btn, Qt.MouseButton.LeftButton)
+        app.processEvents()
+        cf1 = read_color_filter_state()
+        check(cf1.active != cf0.active, f"filter toggled active {cf0.active}->{cf1.active}")
+        check(win._filter_btn.isChecked() == cf1.active, "filter button checked follows actual state")
+        expected_msg = "系统颜色滤镜已开启" if cf1.active else "系统颜色滤镜已关闭"
+        check(expected_msg in win._footer.text(), f"filter footer ({win._footer.text()!r})")
+        QTest.mouseClick(win._filter_btn, Qt.MouseButton.LeftButton)
+        app.processEvents()
+        cf2 = read_color_filter_state()
+        check(cf2.active == cf0.active, f"filter restored to initial active={cf2.active}")
+        check(win._filter_btn.isChecked() == cf2.active, "filter button checked restored")
+    else:
+        print("SKIP filter toggle (unsupported or hotkey disabled)", cf0)
+        check(not win._filter_btn.isEnabled(), "filter button disabled when unsupported/hotkey off")
+    QTest.qWait(120)
+    move_inside()
+
     # ---------------- 吸附边几何
     print("TEST edge docking")
     win._set_pinned(True)
@@ -476,6 +508,7 @@ def run_tests() -> None:
     win._populate_menu(menu, include_visibility=True)
     texts = [a.text() for a in menu.actions()]
     check(all(t in texts for t in ("隐藏浮条", "固定展开", "吸附到屏幕边缘", "回到边缘中间", "移到鼠标所在屏幕", "重新连接显示器", "退出 P2425D 浮条")), f"context/tray menu items present: {texts}")
+    check(any("颜色滤镜" in t for t in texts), f"color filter menu item present: {texts}")
     sub = next(a.menu() for a in menu.actions() if a.text() == "吸附到屏幕边缘")
     check([a.text() for a in sub.actions()] == ["屏幕顶部", "屏幕底部", "屏幕左侧", "屏幕右侧"], "edge submenu items present")
     win.set_edge("top")
