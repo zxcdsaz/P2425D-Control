@@ -58,7 +58,7 @@ dxva2.dll → DDC/CI → Dell P2425D
 | 对比度 − / + | 对比度行 | `{"action":"contrast","delta":±5}` | P2425D 的 DDC 下限是 25；到下限后保持 25 并提示 |
 | 锐度 − / + | 锐度行 | `{"action":"sharpness","delta":±10}` | 与面板一致，按 10 步进（0–100） |
 | 色彩预设 | 六个预设按钮 | `{"action":"preset","id":"standard"}` 等 | `standard` / `movie` / `game` / `warm` / `cool` / `custom`；合并 `0xDC` 与 `0x14`，用只读 `0xE2` 确认 |
-| 一键场景 | 四个场景按钮 | `{"action":"scene","id":"office"}` 等 | `office` 日间办公 70/60/50/标准；`reading` 阅读时光 42/50/60/暖色；`cinema` 影音之夜 55/65/50/电影；`night` 深夜护眼 22/45/40/暖色 |
+| 一键场景 | 四个场景按钮 | `{"action":"scene","id":"office"}` 等 | `office` 日间办公 59/59/50/标准；`reading` 阅读时光 42/50/60/暖色；`cinema` 影音之夜 55/65/50/电影；`night` 深夜护眼 22/45/40/暖色 |
 
 - 每次点击，`action(input)` 先返回 `{request:{key:"action",method:"POST",body}}`，宿主把 JSON 提交到 `/p2425d/action`，再用 `input.action.lastWrite` 回调 `action`，插件立即用回执里的新快照重绘。
 - 画布高度 360（内容区宽 387），共 81 个图元、16 个可点击热区（边界状态会自动禁用越界按钮），远低于宿主 1500 图元 / 64 热区 / 64 KiB 输出上限。

@@ -180,16 +180,17 @@ class SceneTests(unittest.TestCase):
     def test_scene_match_and_custom(self):
         info = make_info()
         office = BUILTIN_SCENES[0]
-        state = MonitorState(brightness=70, contrast=60, sharpness=50, preset_id="standard")
+        self.assertEqual((office.brightness, office.contrast), (59, 59))
+        state = MonitorState(brightness=59, contrast=59, sharpness=50, preset_id="standard")
         self.assertTrue(scene_matches(office, state))
-        state.brightness = 69
+        state.brightness = 58
         self.assertFalse(scene_matches(office, state))
 
         custom = make_custom_scene("写代码", state, info, {"custom-1"})
         self.assertEqual(custom.id, "custom-2")
         self.assertFalse(custom.builtin)
-        self.assertEqual((custom.brightness, custom.contrast, custom.sharpness, custom.preset_id), (69, 60, 50, "standard"))
-        self.assertIn("亮度 69", scene_summary(custom, info))
+        self.assertEqual((custom.brightness, custom.contrast, custom.sharpness, custom.preset_id), (58, 59, 50, "standard"))
+        self.assertIn("亮度 58", scene_summary(custom, info))
         self.assertIn("标准", scene_summary(custom, info))
 
 

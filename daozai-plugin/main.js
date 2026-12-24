@@ -24,7 +24,7 @@ var DEFAULT_PRESETS = [
 ];
 
 var SCENES = [
-    { id: "office", label: "日间办公", color: "#F4B65E", hint: "亮度 70% · 对比 60 · 锐度 50 · 标准" },
+    { id: "office", label: "日间办公", color: "#F4B65E", hint: "亮度 59% · 对比 59 · 锐度 50 · 标准" },
     { id: "reading", label: "阅读时光", color: "#3ED598", hint: "亮度 42% · 对比 50 · 锐度 60 · 暖色" },
     { id: "cinema", label: "影音之夜", color: "#B48BFF", hint: "亮度 55% · 对比 65 · 锐度 50 · 电影" },
     { id: "night", label: "深夜护眼", color: "#7AD7FF", hint: "亮度 22% · 对比 45 · 锐度 40 · 暖色" }

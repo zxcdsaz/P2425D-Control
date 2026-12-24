@@ -16,7 +16,7 @@ sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 os.environ["P2425D_NO_TRAY"] = "1"
 os.environ["P2425D_NO_BRIDGE"] = "1"
 
-from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
+from PySide6.QtCore import QEvent, QPoint, QPointF, QTimer, Qt
 from PySide6.QtGui import QCursor, QGuiApplication, QMouseEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QMenu
@@ -26,6 +26,7 @@ from p2425d.capabilities import VCP_BRIGHTNESS, VCP_CONTRAST, VCP_SHARPNESS
 from p2425d.controller import WriteResult
 from p2425d.store import AppStore
 from p2425d.ui import icons
+from p2425d.ui.dialogs import ConfirmDialog
 from p2425d.ui.edge_window import (
     CARD_W,
     PANEL_H,
@@ -260,16 +261,81 @@ def run_tests() -> None:
 
     # ---------------- 场景
     print("TEST scene chips")
+    # 先把亮度和对比度改到与日间办公（59 / 59）不同的值，确认场景确实整组写入
+    res = set_value(VCP_BRIGHTNESS, 70)
+    check(res is not None and res.ok, "pre-scene brightness write")
+    res = set_value(VCP_CONTRAST, 60)
+    check(res is not None and res.ok, "pre-scene contrast write")
+    QTest.qWait(120)
+    move_inside()
     QTest.mouseClick(win._scene_chips["office"], Qt.MouseButton.LeftButton)
     check(wait_until(lambda: len(results) > 0 and results[-1].kind == "scene", 15.0), "office scene result")
     res = results[-1]
-    check(res.ok and win._state.brightness == 70 and win._state.contrast == 60 and win._state.sharpness == 50 and win._state.preset_id == "standard", "office scene applied")
+    check(res.ok and win._state.brightness == 59 and win._state.contrast == 59 and win._state.sharpness == 50 and win._state.preset_id == "standard", "office scene applied (59 / 59 / 50 / standard)")
     check(wait_until(lambda: win._scene_chips["office"].is_selected() and win._scene_chips["office"].isEnabled(), 3.0), "office chip marked matched and re-enabled")
     check("已应用「日间办公」" in win._footer.text(), f"footer shows scene message: {win._footer.text()!r}")
     set_value(VCP_BRIGHTNESS, orig["brightness"])
     set_value(VCP_CONTRAST, orig["contrast"])
     check(wait_until(lambda: win._state.brightness == orig["brightness"] and win._state.contrast == orig["contrast"], 3.0), "restored after scene")
     QTest.qWait(150)
+    move_inside()
+
+    # ---------------- 显示器接口切换
+    print("TEST input source chips")
+    move_inside()
+    QTest.qWait(100)
+    inputs = list(win._info.inputs)
+    input_codes = [opt.code for opt in inputs]
+    active_code = win._state.input_code
+    inactive_code = next(c for c in input_codes if c != active_code)
+    active_label = next(opt.label for opt in inputs if opt.code == active_code)
+    inactive_label = next(opt.label for opt in inputs if opt.code == inactive_code)
+    check(win._input_section.isVisible() and set(win._input_chips) == set(input_codes), f"input section visible with chips {sorted(win._input_chips)}")
+    check(win._input_chips[active_code].is_selected() and not win._input_chips[inactive_code].is_selected(), f"current input {active_label} marked selected")
+    before = len(results)
+    QTest.mouseClick(win._input_chips[active_code], Qt.MouseButton.LeftButton)
+    QTest.qWait(80)
+    check(len(results) == before, "clicking active input does not write")
+    check(win._state.input_code == active_code and win._pending_input is None, "active input click keeps state")
+    check(f"当前已经使用 {active_label}" in win._footer.text(), f"footer says already using active input: {win._footer.text()!r}")
+
+    def close_modal(accept: bool) -> None:
+        dlg = QApplication.activeModalWidget()
+        if isinstance(dlg, ConfirmDialog):
+            if accept:
+                dlg.accept()
+            else:
+                dlg.reject()
+
+    # 取消切换：不写入、不改变当前接口
+    QTimer.singleShot(220, lambda: close_modal(False))
+    QTest.mouseClick(win._input_chips[inactive_code], Qt.MouseButton.LeftButton)
+    QTest.qWait(120)
+    check(len(results) == before and win._pending_input is None, "cancelled input switch does not write")
+    check(not win._menu_open, "modal flag cleared after input confirm")
+    check(win._input_chips[active_code].is_selected() and not win._input_chips[inactive_code].is_selected(), "selection unchanged after cancel")
+
+    # 接受切换（用桩替换 controller.set_input，避免真机切到无信号的接口）
+    calls: list[int] = []
+    real_set_input = win.controller.set_input
+    win.controller.set_input = lambda code: calls.append(code)
+    try:
+        QTimer.singleShot(220, lambda: close_modal(True))
+        QTest.mouseClick(win._input_chips[inactive_code], Qt.MouseButton.LeftButton)
+        QTest.qWait(120)
+        check(calls == [inactive_code], f"accepted input switch calls controller.set_input({inactive_code}) -> {calls}")
+        check(win._pending_input == inactive_code, "pending input tracked")
+        check(win._input_chips[inactive_code].is_selected() and not win._input_chips[active_code].is_selected(), "target input chip marked while switching")
+        check(f"正在切换到「{inactive_label}」" in win._footer.text(), f"footer shows switching message: {win._footer.text()!r}")
+        fake_result = WriteResult(kind="input", ok=True, input_code=inactive_code, actual=inactive_code, target_label=inactive_label)
+        win._on_write_finished(fake_result)
+        QTest.qWait(80)
+        check(win._pending_input is None, "pending input cleared after result")
+        check(win._input_chips[active_code].is_selected() and not win._input_chips[inactive_code].is_selected(), "selection reverts to actual readback input after fake finish")
+        check(f"已切换到「{inactive_label}」" in win._footer.text(), f"footer shows input result: {win._footer.text()!r}")
+    finally:
+        win.controller.set_input = real_set_input
+    QTest.qWait(120)
     move_inside()
 
     # ---------------- 吸附边几何

@@ -47,6 +47,7 @@ from ..controller import DDCController, MonitorState, WriteResult
 from ..scenes import BUILTIN_SCENES, Scene, scene_matches
 from ..store import AppStore
 from . import icons
+from .dialogs import ConfirmDialog
 from .theme import C, font, num_font
 from .widgets import _JumpSlider, qss_rgba
 
@@ -55,7 +56,7 @@ from .widgets import _JumpSlider, qss_rgba
 CARD_W = 392          # 展开面板的逻辑宽度
 PILL_W = 98           # 收起胶囊的逻辑宽度（约为展开面板的四分之一）
 PILL_H = 28
-PANEL_H = 376
+PANEL_H = 436         # 比旧版 +60：底部增加「显示器接口」切换区
 SHADOW_M = 14         # 窗口四周留给阴影的透明边距
 WIN_W_MIN = PILL_W + 2 * SHADOW_M
 WIN_W_MAX = CARD_W + 2 * SHADOW_M
@@ -89,6 +90,11 @@ EDGE_PRESETS: list[tuple[str, str, str]] = [
     ("custom", "自定义", "#B48BFF"),
 ]
 EDGE_PRESET_LABELS = {pid: label for pid, label, _ in EDGE_PRESETS}
+
+EDGE_INPUT_ACCENTS: dict[int, str] = {
+    0x0F: "#56A8FF",   # DisplayPort
+    0x11: "#3ED598",   # HDMI
+}
 
 EDGE_STYLE = f"""
 QFrame#edgeCard {{
@@ -549,6 +555,7 @@ class EdgeWindow(QWidget):
         self._writes_inflight = 0
         self._last_state_time = 0.0
         self._pending_preset: str | None = None
+        self._pending_input: int | None = None
         self._scene_busy = False
         self._footer_token = 0
 
@@ -759,6 +766,29 @@ class EdgeWindow(QWidget):
             self._scene_chips[scene.id] = chip
             scene_row.addWidget(chip, 1)
         root.addLayout(scene_row)
+        root.addSpacing(8)
+
+        # ---- 显示器接口（输入源切换；连接后按实际支持的接口生成胶囊）
+        input_section = QWidget(panel)
+        input_layout = QVBoxLayout(input_section)
+        input_layout.setContentsMargins(0, 0, 0, 0)
+        input_layout.setSpacing(5)
+        cap3 = QHBoxLayout()
+        cap3.setContentsMargins(2, 0, 2, 0)
+        cap3.setSpacing(4)
+        cap3.addWidget(self._caption("显示器接口"))
+        cap3.addStretch(1)
+        cap3.addWidget(self._caption("切换前确认", dim=True))
+        input_layout.addLayout(cap3)
+        self._input_row_widget = QWidget(input_section)
+        self._input_row = QHBoxLayout(self._input_row_widget)
+        self._input_row.setContentsMargins(0, 0, 0, 0)
+        self._input_row.setSpacing(6)
+        input_layout.addWidget(self._input_row_widget)
+        self._input_section = input_section
+        self._input_section.hide()
+        self._input_chips: dict[int, PillChip] = {}
+        root.addWidget(self._input_section)
         root.addStretch(1)
 
         # ---- 底部状态行
@@ -1035,6 +1065,7 @@ class EdgeWindow(QWidget):
         self._subtitle.setText("显示控制 · 已连接")
         self._retry_btn.hide()
         self._set_footer("读数来自显示器回读", "muted", persist=True)
+        self._rebuild_input_chips(info)
         self._apply_state(state)
         self._auto_timer.start()
 
@@ -1086,6 +1117,8 @@ class EdgeWindow(QWidget):
             self._scene_busy = False
             for chip in self._scene_chips.values():
                 chip.setEnabled(True)
+        elif result.kind == "input":
+            self._pending_input = None
         if self._state is not None:
             self._apply_state(self._state)
         self._describe_result(result)
@@ -1104,6 +1137,12 @@ class EdgeWindow(QWidget):
             self._set_footer(f"预设已切换为「{result.target_label}」", "success")
         elif kind == "scene":
             self._set_footer(result.message or "场景已应用", "success")
+        elif kind == "input":
+            if result.unverified:
+                self._set_footer(f"已发送切换到「{result.target_label}」的命令，等待信号…", "warn")
+                self._footer.setToolTip(result.message or "")
+            else:
+                self._set_footer(result.message or f"已切换到「{result.target_label}」", "success")
 
     def _apply_state(self, state: MonitorState) -> None:
         self.brightness_slider.set_value(state.brightness)
@@ -1116,6 +1155,7 @@ class EdgeWindow(QWidget):
             chip = self._scene_chips.get(scene.id)
             if chip is not None:
                 chip.set_selected(scene_matches(scene, state))
+        self._sync_input_chips()
         preset_label = EDGE_PRESET_LABELS.get(state.preset_id or "", "—")
         if self._link_ok:
             self.pill.set_online(
@@ -1125,6 +1165,82 @@ class EdgeWindow(QWidget):
             )
         else:
             self.pill.set_offline()
+
+    # ------------------------------------------------------------------ 显示器接口（输入源）
+    def _rebuild_input_chips(self, info: MonitorInfo | None) -> None:
+        while self._input_row.count():
+            item = self._input_row.takeAt(0)
+            widget = item.widget()
+            if widget is not None:
+                widget.setParent(None)
+                widget.deleteLater()
+        self._input_chips.clear()
+        options = list(info.inputs) if info is not None else []
+        self._input_section.setVisible(bool(options))
+        if not options:
+            return
+        for option in options:
+            accent = EDGE_INPUT_ACCENTS.get(option.code, E_BLUE)
+            chip = PillChip(option.label, accent, filled=True, show_dot=True)
+            chip.setToolTip(f"点击切换到 {option.label}（会先确认）")
+            chip.clicked.connect(lambda checked=False, code=option.code: self._on_input_clicked(code))
+            self._input_chips[option.code] = chip
+            self._input_row.addWidget(chip, 1)
+        self._sync_input_chips()
+
+    def _input_label_for(self, code: int | None) -> str:
+        if code is None or self._info is None:
+            return "—"
+        for option in self._info.inputs:
+            if option.code == code:
+                return option.label
+        return "—"
+
+    def _sync_input_chips(self) -> None:
+        if not self._input_chips:
+            return
+        target = self._pending_input
+        if target is None and self._state is not None:
+            target = self._state.input_code
+        for code, chip in self._input_chips.items():
+            selected = code == target
+            chip.set_selected(selected)
+            label = self._input_label_for(code)
+            chip.setToolTip("当前正在使用这个显示器接口" if selected else f"点击切换到 {label}（会先确认）")
+
+    def _on_input_clicked(self, code: int) -> None:
+        if self._pending_input is not None or self._pending_preset is not None or self._scene_busy:
+            return
+        label = self._input_label_for(code)
+        if self._state is not None and code == self._state.input_code:
+            self._set_footer(f"当前已经使用 {label}。", "info")
+            return
+        # 弹窗期间暂停自动收起，避免确认时浮条缩回
+        self._collapse_timer.stop()
+        self._menu_open = True
+        try:
+            dialog = ConfirmDialog(
+                self,
+                "切换显示器接口",
+                f"确定把显示器切换到 {label} 吗？",
+                "切换后画面会改由目标接口输出。如果该接口没有信号，屏幕可能黑屏，"
+                "需要使用显示器背后的摇杆把 Input Source 切回当前接口。",
+                f"切换到 {label}",
+                "取消",
+                danger=False,
+                icon_name="input",
+                accent=E_AMBER,
+                width=430,
+            )
+            accepted = bool(dialog.exec())
+        finally:
+            self._menu_open = False
+        if not accepted:
+            return
+        self._pending_input = code
+        self._sync_input_chips()
+        self._set_footer(f"正在切换到「{label}」…", "info")
+        self.controller.set_input(code)
 
     def _auto_refresh(self) -> None:
         if not self._link_ok or self._closing or not self.isVisible():
@@ -1146,7 +1262,7 @@ class EdgeWindow(QWidget):
         self.controller.set_value(code, value)
 
     def _select_preset(self, preset_id: str) -> None:
-        if self._pending_preset is not None or self._scene_busy:
+        if self._pending_preset is not None or self._scene_busy or self._pending_input is not None:
             return
         if self._state is not None and preset_id == self._state.preset_id:
             return
@@ -1157,7 +1273,7 @@ class EdgeWindow(QWidget):
         self.controller.set_preset(preset_id)
 
     def _apply_scene(self, scene: Scene) -> None:
-        if self._scene_busy:
+        if self._scene_busy or self._pending_input is not None:
             return
         self._scene_busy = True
         for chip in self._scene_chips.values():

@@ -248,7 +248,7 @@ def run_tests() -> None:
     QTest.mouseClick(apply_btn, Qt.MouseButton.LeftButton)
     res = wait_new_result(before, 16.0)
     check(res is not None and res.kind == "scene" and res.ok, f"office scene applied (res={res})")
-    check(wait_state(brightness=70, contrast=60, sharpness=50, preset_id="standard"), "state matches office scene")
+    check(wait_state(brightness=59, contrast=59, sharpness=50, preset_id="standard"), "state matches office scene")
     QTest.qWait(250)
     check(bool(office_card.property("matched")), "office card marked as matched")
     check(not scenes_page._applying and office_card.isEnabled(), "scene cards re-enabled")
