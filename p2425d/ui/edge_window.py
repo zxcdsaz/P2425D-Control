@@ -55,7 +55,7 @@ from .widgets import _JumpSlider, qss_rgba
 # --------------------------------------------------------------------------- 尺寸与配色
 
 CARD_W = 392          # 展开面板的逻辑宽度
-PILL_W = 98           # 收起胶囊的逻辑宽度（约为展开面板的四分之一）
+PILL_W = 148          # 收起胶囊的逻辑宽度（容纳亮度、「滤镜」和接口快捷按钮）
 PILL_H = 28
 PANEL_H = 436         # 比旧版 +60：底部增加「显示器接口」切换区
 SHADOW_M = 14         # 窗口四周留给阴影的透明边距
@@ -544,16 +544,79 @@ class QuickInputButton(QAbstractButton):
         p.end()
 
 
+class PillFilterButton(QAbstractButton):
+    """收起胶囊上的系统颜色滤镜快捷开关（「滤镜」，长度与 HDMI 徽标相近略长）。"""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._active = False
+        self._hover = False
+        self._font = QFont("Microsoft YaHei UI")
+        self._font.setPixelSize(9)
+        self._font.setWeight(QFont.Weight.DemiBold)
+        self.setFixedSize(40, 18)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
+
+    def is_active(self) -> bool:
+        return self._active
+
+    def set_active(self, active: bool) -> None:
+        active = bool(active)
+        if active != self._active:
+            self._active = active
+            self.update()
+
+    def enterEvent(self, event) -> None:
+        self._hover = True
+        self.update()
+        super().enterEvent(event)
+
+    def leaveEvent(self, event) -> None:
+        self._hover = False
+        self.update()
+        super().leaveEvent(event)
+
+    def paintEvent(self, event) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        r = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+        path = QPainterPath()
+        path.addRoundedRect(r, 6, 6)
+        enabled = self.isEnabled()
+        if self._active:
+            fill = QColor(244, 182, 94, 76 if self._hover else 58)
+            border = QColor(E_AMBER)
+            if not enabled:
+                border.setAlpha(110)
+            text_color = QColor("#FFD592") if enabled else QColor("#8B7A60")
+        else:
+            fill = QColor("#223646") if self._hover else QColor("#1A2833")
+            border = QColor("#3A566B" if self._hover else "#2B3B46")
+            text_color = QColor("#EFF5F7") if self._hover else QColor("#AFC2CE")
+            if not enabled:
+                text_color = QColor("#5B6B75")
+        p.fillPath(path, fill)
+        p.setPen(QPen(border, 1.0))
+        p.drawPath(path)
+        p.setPen(text_color)
+        p.setFont(self._font)
+        p.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, "滤镜")
+        p.end()
+
+
 class PillWidget(DragSurface):
-    """收起状态：极窄小胶囊，显示图标、状态点、亮度百分比与接口快捷切换。"""
+    """收起状态：极窄小胶囊，显示亮度百分比、系统滤镜开关与接口快捷切换。"""
 
     quickInputClicked = Signal()
+    filterClicked = Signal()
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         layout = QHBoxLayout(self)
         layout.setContentsMargins(6, 0, 6, 0)
-        layout.setSpacing(3)
+        layout.setSpacing(2)
 
         logo = QLabel()
         logo.setFixedSize(12, 12)
@@ -570,6 +633,11 @@ class PillWidget(DragSurface):
         self._value.setStyleSheet(f"color: {E_MUTED}; font-size: 10px; font-weight: 500;")
         layout.addWidget(self._value, 0, Qt.AlignmentFlag.AlignVCenter)
         layout.addStretch(1)
+        self.filter_btn = PillFilterButton(self)
+        self.filter_btn.setToolTip("点击开启系统颜色滤镜")
+        self.filter_btn.clicked.connect(lambda checked=False: self.filterClicked.emit())
+        self.filter_btn.hide()
+        layout.addWidget(self.filter_btn, 0, Qt.AlignmentFlag.AlignVCenter)
         self.input_btn = QuickInputButton(self)
         self.input_btn.setToolTip("点击快速切换显示器接口")
         self.input_btn.clicked.connect(lambda checked=False: self.quickInputClicked.emit())
@@ -579,6 +647,19 @@ class PillWidget(DragSurface):
             child.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         self._mode = "connecting"
         self._brightness = None
+
+    def set_filter_info(self, supported: bool, active: bool, filter_label: str, usable: bool) -> None:
+        self.filter_btn.setVisible(supported)
+        self.filter_btn.setEnabled(usable)
+        self.filter_btn.set_active(active)
+        if not supported:
+            return
+        if not usable:
+            self.filter_btn.setToolTip("颜色滤镜快捷键未开启：请先在 Windows 设置 → 辅助功能 → 颜色滤镜 中开启快捷键")
+        elif active:
+            self.filter_btn.setToolTip(f"系统颜色滤镜：已开启（{filter_label}）· 点击关闭")
+        else:
+            self.filter_btn.setToolTip(f"系统颜色滤镜：已关闭 · 点击开启（当前类型：{filter_label}）")
 
     def set_connecting(self) -> None:
         self._mode = "connecting"
@@ -718,6 +799,7 @@ class EdgeWindow(QWidget):
         self.pill.dragMoved.connect(self._update_drag)
         self.pill.dragFinished.connect(self._end_drag)
         self.pill.quickInputClicked.connect(self._quick_switch_input)
+        self.pill.filterClicked.connect(self._on_filter_clicked)
 
         # 首次布局尺寸
         self.resize(WIN_W_MIN, WIN_H_PILL)
@@ -1142,12 +1224,14 @@ class EdgeWindow(QWidget):
         return self.frameGeometry().contains(QCursor.pos())
 
     def _cursor_over_quick_input(self) -> bool:
+        """光标是否悬停在收起胶囊的快捷按钮（接口切换或滤镜开关）上。"""
         if self._expanded or not self.pill.isVisible():
             return False
-        btn = self.pill.input_btn
-        if not btn.isVisible():
-            return False
-        return btn.rect().contains(btn.mapFromGlobal(QCursor.pos()))
+        cursor = QCursor.pos()
+        for btn in (self.pill.input_btn, self.pill.filter_btn):
+            if btn.isVisible() and btn.rect().contains(btn.mapFromGlobal(cursor)):
+                return True
+        return False
 
     def _try_expand(self) -> None:
         if self._closing or self._expanded or self._anim is not None or self._menu_open or self._drag_active:
@@ -1398,19 +1482,22 @@ class EdgeWindow(QWidget):
 
     def _set_color_filter_state_ui(self, state: ColorFilterState) -> None:
         self._color_filter = state
+        usable = state.supported and state.hotkey_enabled
         btn = self._filter_btn
-        btn.setEnabled(state.supported)
+        btn.setEnabled(usable)
         btn.blockSignals(True)
         btn.setChecked(state.active)
         btn.blockSignals(False)
         if not state.supported:
-            btn.setToolTip("当前系统没有可用的颜色滤镜设置")
+            tip = "当前系统没有可用的颜色滤镜设置"
+        elif not state.hotkey_enabled:
+            tip = "系统颜色滤镜快捷键未开启：请先在 Windows 设置 → 辅助功能 → 颜色滤镜 中开启快捷键"
         elif state.active:
-            btn.setToolTip(f"系统颜色滤镜：已开启（{state.filter_label}）· 点击关闭（快捷键 Win+Ctrl+C）")
+            tip = f"系统颜色滤镜：已开启（{state.filter_label}）· 点击关闭（快捷键 Win+Ctrl+C）"
         else:
-            btn.setToolTip(
-                f"系统颜色滤镜：已关闭 · 点击开启（当前类型：{state.filter_label}，快捷键 Win+Ctrl+C）"
-            )
+            tip = f"系统颜色滤镜：已关闭 · 点击开启（当前类型：{state.filter_label}，快捷键 Win+Ctrl+C）"
+        btn.setToolTip(tip)
+        self.pill.set_filter_info(state.supported, state.active, state.filter_label, usable)
 
     def _on_filter_clicked(self, *args) -> None:
         ok, message, state = toggle_color_filter()

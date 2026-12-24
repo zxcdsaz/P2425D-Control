@@ -84,15 +84,19 @@ def run() -> None:
     wait(250)
     capture("edge_collapsed")
 
-    # 2) 真实悬停展开
-    r = win.frameGeometry()
-    QCursor.setPos(r.center())
+    # 2) 真实悬停展开（指向收起胶囊左侧亮度区域；右侧是滤镜/接口快捷按钮）
+    def pill_hover_point():
+        if not win._expanded and win.pill.isVisible():
+            return win.pill._value.mapToGlobal(win.pill._value.rect().center())
+        return win.frameGeometry().center()
+
+    QCursor.setPos(pill_hover_point())
     expanded = False
     for _ in range(30):
         wait(80)
         if (not win._expanded) and (not win._cursor_inside()):
             # 极少数情况下首次 SetCursorPos 会被系统忽略，重放一次
-            QCursor.setPos(win.frameGeometry().center())
+            QCursor.setPos(pill_hover_point())
         if win._expanded and win._anim is None:
             expanded = True
             break

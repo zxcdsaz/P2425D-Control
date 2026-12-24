@@ -105,7 +105,11 @@ def move_outside() -> None:
 
 
 def move_inside() -> None:
-    QCursor.setPos(win.frameGeometry().center())
+    if not win._expanded and win.pill.isVisible():
+        # 收起胶囊中间区域现在是「滤镜」按钮，悬停展开要指向左侧亮度区域
+        QCursor.setPos(win.pill._value.mapToGlobal(win.pill._value.rect().center()))
+    else:
+        QCursor.setPos(win.frameGeometry().center())
 
 
 def card_rect(geom):
@@ -356,8 +360,31 @@ def run_tests() -> None:
     check(wait_until(lambda: (not win._expanded) and win._anim is None, 3.0), "collapse before quick input test")
     QTest.qWait(120)
     quick_btn = win.pill.input_btn
+    filter_btn = win.pill.filter_btn
     check(quick_btn.isVisible() and quick_btn.text() == "HDMI", f"collapsed pill shows quick input badge ({quick_btn.text()!r})")
-    check(win.pill.width() == PILL_W and win.pill._value.text() == f"{orig['brightness']}%", f"collapsed pill stays 98px with brightness only + input badge ({win.pill._value.text()!r})")
+    check(filter_btn.isVisible() == read_color_filter_state().supported, "collapsed pill shows filter button when supported")
+    check(win.pill.width() == PILL_W and win.pill._value.text() == f"{orig['brightness']}%", f"collapsed pill stays {PILL_W}px with brightness + filter + input badge ({win.pill._value.text()!r})")
+
+    # 悬停在滤镜快捷按钮上不展开胶囊，并可直接切换系统颜色滤镜
+    if filter_btn.isVisible():
+        QCursor.setPos(filter_btn.mapToGlobal(filter_btn.rect().center()))
+        QTest.qWait(700)
+        check((not win._expanded) and win._cursor_over_quick_input(), "hovering pill filter button keeps pill collapsed")
+        if filter_btn.isEnabled():
+            cfp0 = read_color_filter_state()
+            QTest.mouseClick(filter_btn, Qt.MouseButton.LeftButton)
+            app.processEvents()
+            cfp1 = read_color_filter_state()
+            check(cfp1.active != cfp0.active and (not win._expanded), f"pill filter toggled {cfp0.active}->{cfp1.active} while collapsed")
+            check(filter_btn.is_active() == cfp1.active, "pill filter button active state follows system")
+            QTest.mouseClick(filter_btn, Qt.MouseButton.LeftButton)
+            app.processEvents()
+            cfp2 = read_color_filter_state()
+            check(cfp2.active == cfp0.active and (not win._expanded), f"pill filter restored to {cfp2.active} while collapsed")
+            check(filter_btn.is_active() == cfp2.active, "pill filter button state restored")
+        else:
+            print("SKIP pill filter click (hotkey disabled)", flush=True)
+    QTest.qWait(120)
 
     # 悬停在快捷按钮上不展开胶囊
     QCursor.setPos(quick_btn.mapToGlobal(quick_btn.rect().center()))
