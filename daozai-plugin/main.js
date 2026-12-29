@@ -39,6 +39,11 @@ var VALUE_REQUESTS = {
     "sharpness-up": { action: "sharpness", delta: 10 }
 };
 
+var DEFAULT_INPUTS = [
+    { code: 15, label: "DisplayPort" },
+    { code: 17, label: "HDMI" }
+];
+
 // --------------------------------------------------------------------------- 解析
 
 function parseRaw(input) {
@@ -48,7 +53,7 @@ function parseRaw(input) {
         var data = JSON.parse(src.text);
         return data && typeof data === "object" ? data : null;
     } catch (e) {
-        return { ok: false, error: "桥接返回了无法解析的数据" };
+        return { ok: false, parseError: true, error: "桥接返回了无法解析的数据" };
     }
 }
 
@@ -82,6 +87,91 @@ function truncate(s, n) {
 
 function presetColor(id) {
     return PRESET_COLOR[id] || "#4DA3FF";
+}
+
+function shortInputLabel(label) {
+    var s = String(label || "");
+    if (/displayport/i.test(s)) return "DP";
+    if (/hdmi/i.test(s)) return "HDMI";
+    if (/usb-?c/i.test(s)) return "USB-C";
+    return truncate(s, 4);
+}
+
+function inputOptions(snap) {
+    if (snap && Array.isArray(snap.inputs) && snap.inputs.length) {
+        var list = [];
+        for (var i = 0; i < snap.inputs.length; i++) {
+            var it = snap.inputs[i] || {};
+            var code = Number(it.code);
+            if (!isFinite(code)) continue;
+            list.push({ code: code, label: String(it.label || ("输入源 " + code)) });
+        }
+        if (list.length) return list;
+    }
+    return DEFAULT_INPUTS;
+}
+
+function nextInputOption(snap) {
+    var list = inputOptions(snap);
+    if (list.length < 2) return null;
+    var cur = snap && typeof snap.input_code === "number" ? snap.input_code : list[0].code;
+    var idx = 0;
+    for (var i = 0; i < list.length; i++) {
+        if (list[i].code === cur) { idx = i; break; }
+    }
+    return list[(idx + 1) % list.length];
+}
+
+function inputOptionByCode(snap, code) {
+    var list = inputOptions(snap);
+    for (var i = 0; i < list.length; i++) {
+        if (list[i].code === code) return list[i];
+    }
+    return null;
+}
+
+function appScore(app) {
+    var name = String(app && app.name || "").toLowerCase();
+    if (name.indexOf("p2425d") >= 0) {
+        if (name.indexOf("bridge") >= 0) return 0;
+        if (name.indexOf("edge") >= 0) return 1;
+        if (name.indexOf("control") >= 0) return 2;
+        return 3;
+    }
+    if (/bridge|桥接/.test(name)) return 4;
+    if (/p2425d|edge|control|控制/.test(name)) return 5;
+    return 9;
+}
+
+function pickLaunchApp(input) {
+    var apps = input && Array.isArray(input.localApps) ? input.localApps : [];
+    var best = null;
+    var bestScore = 10;
+    for (var i = 0; i < apps.length; i++) {
+        var app = apps[i];
+        if (!app || typeof app.id !== "string" || !app.id) continue;
+        var score = appScore(app);
+        if (score < bestScore) {
+            best = app;
+            bestScore = score;
+        }
+    }
+    return bestScore < 9 ? best : null;
+}
+
+function launchOutput(input, app, launching) {
+    var name = String(app && app.name || "P2425D Bridge");
+    return {
+        status: {
+            state: "offline",
+            label: truncate((launching ? "正在启动 " : "启动 ") + name, 40)
+        },
+        canvas: offlineCanvas("", {
+            mode: launching ? "launching" : "bridge",
+            launching: !!launching,
+            launchApp: app
+        })
+    };
 }
 
 // --------------------------------------------------------------------------- 画布工具
@@ -165,14 +255,35 @@ function buildCanvas(s, opts) {
     nodes.push({ rect: [21, 43, 14, 5], r: 2, fill: "$text", opacity: 0.82 });
     nodes.push({ rect: [13, 48, 30, 3.5], r: 1.75, fill: "$text", opacity: 0.82 });
 
-    nodes.push({ text: "DELL P2425D", at: [68, 25], size: 17, weight: 700, fill: "$text" });
+    var modelName = s.monitor || "DELL P2425D";
+    nodes.push({ text: String(modelName), at: [68, 25], size: 17, weight: 700, fill: "$text", max_width: 230 });
     nodes.push({
-        text: "2560×1440 · " + inputLabel + " · " + presetLabel,
+        text: "2560×1440 · " + presetLabel,
         at: [68, 43],
         size: 11.5,
         fill: "$muted",
-        max_width: 230
+        max_width: 132
     });
+
+    var nextInput = nextInputOption(s);
+    if (inputLabel && inputLabel !== "—") {
+        var chipLabel = "接口 " + shortInputLabel(inputLabel);
+        var inputChip = { rect: [214, 33, 88, 20], r: 10, fill: "$track", stroke: "$track", width: 1 };
+        if (nextInput) {
+            inputChip.hit = { action: "input-ask-" + nextInput.code };
+            inputChip.hover = { hint: "切换到 " + nextInput.label + "（会先确认）" };
+        }
+        nodes.push(inputChip);
+        nodes.push({
+            text: chipLabel,
+            at: [258, 46.5],
+            size: 10.5,
+            weight: 600,
+            align: "center",
+            fill: "$text",
+            max_width: 80
+        });
+    }
 
     var pillFill = "$track";
     var dotFill = "#3ED598";
@@ -283,7 +394,7 @@ function buildCanvas(s, opts) {
     return { height: 360, nodes: nodes };
 }
 
-function buildPinned(s) {
+function buildPinned(s, input) {
     if (!s) return null;
     var label = truncate(s.preset_label || "—", 3);
     var nodes = [
@@ -298,7 +409,11 @@ function buildPinned(s) {
         { circle: [87, 11, 1.4], fill: "$muted" },
         { text: label, at: [94, 15], size: 10.5, fill: "$muted", max_width: 34 }
     ];
-    return { canvas: { width: 130, nodes: nodes } };
+    var canvas = { width: 130, nodes: nodes };
+    if (input && input.supports_pinned_primary === true) {
+        canvas.primary = { view: "status" };
+    }
+    return { canvas: canvas };
 }
 
 // --------------------------------------------------------------------------- 离线 / 错误画布
@@ -334,25 +449,73 @@ function wrapText(raw, maxWidth, fontSize, maxLines) {
     return lines;
 }
 
-function offlineOutput(errorText, opts) {
+function offlineCanvas(errorText, opts) {
     opts = opts || {};
     var message = opts.message || "";
-    var title = message ? "写入没有送达" : (opts.unconfigured ? "等待授权本机数据源" : "显示桥接未连接");
-    var sub = message || (opts.unconfigured ? "在插件设置里授权本机回环数据源后即可读取。" : "岛仔没有收到 P2425D Bridge 的状态。");
-    var steps = opts.unconfigured
-        ? [
+    var mode = opts.mode || (opts.unconfigured ? "unconfigured" : (message ? "action" : "bridge"));
+    var title;
+    var sub;
+    var steps;
+    if (mode === "unconfigured") {
+        title = "等待授权本机数据源";
+        sub = "在插件设置里授权本机回环数据源后即可读取。";
+        steps = [
             "1. 启动 P2425D 控制中心或 P2425D Bridge.exe",
             "2. 打开本插件设置，在「授权数据源」中确认本机地址",
             "3. 授权完成后返回本页，几秒内会自动刷新"
-        ]
-        : [
-            "1. 启动 P2425D 控制中心（最小化到托盘即可）",
+        ];
+    } else if (mode === "monitor") {
+        title = "显示器未响应";
+        sub = errorText || "桥接在线，但没有读到显示器状态。";
+        steps = [
+            "1. 确认显示器已开机，OSD → 其他 → DDC/CI 处于开启状态",
+            "2. 显示器尽量用 HDMI / DP 直连电脑，不经过扩展坞或转接器",
+            "3. 显示器恢复后，本页会在几秒内自动刷新"
+        ];
+    } else if (mode === "parse") {
+        title = "桥接返回异常";
+        sub = "P2425D Bridge 返回了无法解析的数据。";
+        steps = [
+            "1. 请更新到最新版 P2425D Edge.exe 或 P2425D Bridge.exe",
+            "2. 重启桥接程序后再打开本页",
+            "3. 查看 39779 端口是否被其他程序占用"
+        ];
+    } else if (mode === "launching") {
+        title = "正在启动桥接…";
+        sub = "已请求岛仔启动本机应用，几秒后会自动刷新。";
+        steps = [
+            "1. 首次启动可能需要几秒",
+            "2. 启动完成后本页会自动连接显示器",
+            "3. 如果没有启动，请检查插件设置里的本机应用授权"
+        ];
+    } else if (mode === "action") {
+        title = "写入没有送达";
+        sub = message || "动作请求没有完成。";
+        steps = [
+            "1. 启动 P2425D 控制中心或 P2425D Edge.exe",
             "2. 或运行 P2425D Bridge.exe 并保持后台运行",
             "3. 确认显示器已开机，OSD → 其他 → DDC/CI 已开启"
         ];
+    } else {
+        title = "显示桥接未连接";
+        sub = "岛仔没有收到 P2425D Bridge 的状态。";
+        steps = [
+            "1. 启动 P2425D 控制中心（最小化到托盘即可）",
+            "2. 或运行 P2425D Edge.exe / P2425D Bridge.exe 并保持后台运行",
+            "3. 确认显示器已开机，OSD → 其他 → DDC/CI 已开启"
+        ];
+    }
+
     var detail = truncate(errorText || "", 58);
+    var launchApp = opts.mode === "bridge" ? opts.launchApp : null;
+    var launcher = launchApp && !opts.launching ? launchApp : null;
+    var showTip = mode === "bridge" && !opts.launching && !launcher && opts.supportsAppDrop === true;
+    var height = 184;
+    if (launcher) height = detail ? 224 : 206;
+    else if (showTip) height = detail ? 200 : 184;
+
     var nodes = [
-        { rect: [0, 0, W, 184], r: 14, fill: "$card", stroke: "$track", width: 1 },
+        { rect: [0, 0, W, height], r: 14, fill: "$card", stroke: "$track", width: 1 },
         { rect: [18, 24, 56, 36], r: 7, fill: "$track", stroke: "$text", width: 1.4 },
         { rect: [23, 29, 46, 25], r: 3, fill: "$card", stroke: "$track", width: 1 },
         { rect: [40, 60, 12, 5], r: 2, fill: "$text", opacity: 0.75 },
@@ -369,12 +532,57 @@ function offlineOutput(errorText, opts) {
     for (var j = 0; j < steps.length; j++) {
         nodes.push({ text: steps[j], at: [20, 100 + j * 19], size: 11.5, fill: "$muted", max_width: 350 });
     }
-    if (detail) {
+    if (launcher) {
+        var btnY = 152;
+        nodes.push({
+            rect: [20, btnY, 347, 36],
+            r: 10,
+            fill: "#4DA3FF",
+            stroke: "#4DA3FF",
+            width: 1,
+            hit: { action: "launch-bridge" },
+            hover: { hint: "启动已授权的本机应用" }
+        });
+        nodes.push({
+            text: truncate("启动 " + String(launcher.name || "P2425D"), 28),
+            at: [193.5, btnY + 23],
+            size: 12.5,
+            weight: 700,
+            align: "center",
+            fill: "#06131F",
+            max_width: 333
+        });
+        if (detail) nodes.push({ text: detail, at: [20, 210], size: 10.5, fill: "$muted", max_width: 350 });
+    } else if (showTip) {
+        nodes.push({
+            text: "把 P2425D Edge.exe 或 Bridge.exe 拖到本页，可在这里一键启动",
+            at: [20, 158],
+            size: 10.5,
+            fill: "$muted",
+            max_width: 350
+        });
+        if (detail) nodes.push({ text: detail, at: [20, 180], size: 10.5, fill: "$muted", max_width: 350 });
+    } else if (detail) {
         nodes.push({ text: detail, at: [20, 164], size: 10.5, fill: "$muted", max_width: 350 });
     }
+    return { height: height, nodes: nodes };
+}
+
+function offlineOutput(errorText, opts) {
+    opts = opts || {};
+    var mode = opts.mode || (opts.unconfigured ? "unconfigured" : (opts.message ? "action" : "bridge"));
+    var titles = {
+        unconfigured: "等待授权本机数据源",
+        monitor: "显示器未响应",
+        parse: "桥接返回异常",
+        launching: "正在启动桥接…",
+        action: "写入没有送达",
+        bridge: "显示桥接未连接"
+    };
+    opts = Object.assign({}, opts, { mode: mode });
     return {
-        status: { state: "offline", label: title },
-        canvas: { height: 184, nodes: nodes }
+        status: { state: "offline", label: titles[mode] || "显示桥接未连接" },
+        canvas: offlineCanvas(errorText, opts)
     };
 }
 
@@ -388,8 +596,25 @@ function render(input, override, opts) {
     if (!snap) {
         var src = input && input.source;
         var unconfigured = !src || src.status === "unconfigured";
+        var mode = opts.mode;
+        if (!mode) {
+            if (unconfigured) mode = "unconfigured";
+            else if (message) mode = "action";
+            else if (raw && raw.parseError) mode = "parse";
+            else if (raw && raw.ok === false && src && src.status === "ready") mode = "monitor";
+            else mode = "bridge";
+        }
         var errText = opts.errorText || (raw && raw.error) || "";
-        return offlineOutput(errText, { message: message, unconfigured: unconfigured, error: !!opts.error });
+        var launchApp = opts.launchApp || (mode === "bridge" ? pickLaunchApp(input) : null);
+        return offlineOutput(errText, {
+            message: message,
+            unconfigured: unconfigured,
+            error: !!opts.error,
+            mode: mode,
+            launchApp: launchApp,
+            launching: !!opts.launching,
+            supportsAppDrop: input && input.supportsAppDrop === true
+        });
     }
     var error = !!opts.error;
     var pending = !!opts.pending;
@@ -397,14 +622,14 @@ function render(input, override, opts) {
     var label = "在线 · 亮度 " + Math.round(snap.brightness) + "%";
     if (pending) {
         state = "running";
-        label = "正在写入显示器…";
+        label = truncate(message || "正在写入显示器…", 40);
     } else if (error) {
         state = "error";
         label = truncate(message || "写入没有成功", 40);
     } else if (message) {
         label = truncate(message, 40);
     }
-    var canvasMessage = pending ? "正在写入显示器…" : message;
+    var canvasMessage = pending ? (message || "正在写入显示器…") : message;
     var out = {
         status: {
             state: state,
@@ -413,7 +638,10 @@ function render(input, override, opts) {
         },
         canvas: buildCanvas(snap, { message: canvasMessage, pending: pending, error: error })
     };
-    var pinned = buildPinned(snap);
+    if (Array.isArray(opts.actions) && opts.actions.length) {
+        out.status.actions = opts.actions;
+    }
+    var pinned = buildPinned(snap, input);
     if (pinned) out.pinned = pinned;
     return out;
 }
@@ -463,13 +691,51 @@ function action(input) {
     }
 
     var id = String(act.id || "");
+    if (id === "launch-bridge") {
+        var app = pickLaunchApp(input);
+        if (!app) {
+            return offlineOutput("", {
+                mode: "bridge",
+                supportsAppDrop: input && input.supportsAppDrop === true
+            });
+        }
+        var launching = launchOutput(input, app, true);
+        launching.launchApp = app.id;
+        return launching;
+    }
+
+    var ask = /^input-ask-(\d+)$/.exec(id);
+    if (ask) {
+        var askCode = parseInt(ask[1], 10);
+        var askNow = normalize(parseRaw(input));
+        if (!askNow) return render(input, null, {});
+        var askTarget = inputOptionByCode(askNow, askCode);
+        if (!askTarget || askTarget.code === askNow.input_code) return render(input, askNow, {});
+        return render(input, askNow, {
+            message: "确认切换到 " + askTarget.label + "？",
+            actions: [
+                { id: "input-yes-" + askTarget.code, label: "确认切换" },
+                { id: "input-no", label: "取消" }
+            ]
+        });
+    }
+    if (id === "input-no") return refresh(input);
+    var yes = /^input-yes-(\d+)$/.exec(id);
+    if (yes) {
+        var yesCode = parseInt(yes[1], 10);
+        var yesNow = normalize(parseRaw(input));
+        if (!yesNow) return render(input, null, {});
+        var yesTarget = inputOptionByCode(yesNow, yesCode);
+        if (!yesTarget || yesTarget.code === yesNow.input_code) return render(input, yesNow, {});
+        var out = render(input, yesNow, { pending: true, message: "正在切换到 " + yesTarget.label + "…" });
+        out.request = { key: "action", method: "POST", body: { action: "input", code: yesTarget.code } };
+        return out;
+    }
+
     var req = requestFor(id);
     if (!req) return render(input, null, { message: "未识别的操作", error: true, errorText: "动作 ID：" + id });
     var now = normalize(parseRaw(input));
-    if (!now) {
-        var src = input && input.source;
-        return offlineOutput("等待显示桥接就绪", { unconfigured: !src || src.status === "unconfigured" });
-    }
+    if (!now) return render(input, null, {});
     var out = render(input, now, { pending: true });
     out.request = { key: "action", method: "POST", body: req };
     return out;

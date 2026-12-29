@@ -23,6 +23,10 @@ SAMPLE = {
     "preset_label": "标准",
     "input": "HDMI",
     "input_code": 17,
+    "inputs": [
+        {"code": 15, "label": "DisplayPort"},
+        {"code": 17, "label": "HDMI"},
+    ],
     "presets": [
         {"id": "standard", "label": "标准"},
         {"id": "movie", "label": "电影"},

@@ -127,13 +127,15 @@ const size = validateOutput(out, "online");
 console.log("  output bytes:", size, "nodes:", out.canvas.nodes.length);
 check(out.status.state === "succeeded" && out.status.label.includes("59%"), "online status label");
 const hitsOnline = hitActions(out.canvas);
-check(hitsOnline.length === 16, "online all 16 hit actions enabled: " + hitsOnline.length);
+check(hitsOnline.length === 17, "online all 17 hit actions enabled: " + hitsOnline.length);
 const expectedActions = [
     "brightness-down", "brightness-up", "contrast-down", "contrast-up", "sharpness-down", "sharpness-up",
     "preset-standard", "preset-movie", "preset-game", "preset-warm", "preset-cool", "preset-custom",
-    "scene-office", "scene-reading", "scene-cinema", "scene-night"
+    "scene-office", "scene-reading", "scene-cinema", "scene-night", "input-ask-15"
 ].sort();
 check(JSON.stringify(hitsOnline) === JSON.stringify(expectedActions), "hit actions match expected set");
+check(out.canvas.nodes.some(n => n.text === "接口 HDMI" && n.at && n.at[0] === 258), "header shows input chip");
+check(out.canvas.nodes.some(n => n.text === "2560×1440 · 标准"), "header subtitle keeps resolution and preset");
 check(out.pinned && out.pinned.canvas && out.pinned.canvas.nodes.some(n => n.text === "59%"), "pinned brightness 59%");
 check(out.canvas.nodes.some(n => n.text === "59%" && n.id === "value-brightness"), "brightness value text");
 check(out.canvas.nodes.some(n => n.text === "标准" && n.fill === "#0A1622"), "selected preset styled");
@@ -147,7 +149,8 @@ const hitsB = hitActions(outB.canvas);
 check(!hitsB.includes("brightness-up") && hitsB.includes("brightness-down"), "brightness + disabled at 100");
 check(!hitsB.includes("contrast-down") && hitsB.includes("contrast-up"), "contrast - disabled at 25");
 check(!hitsB.includes("sharpness-up") && hitsB.includes("sharpness-down"), "sharpness + disabled at 100");
-check(hitsB.length === 13, "boundaries hit count 13: " + hitsB.length);
+check(hitsB.includes("input-ask-15"), "boundaries input chip still clickable");
+check(hitsB.length === 14, "boundaries hit count 14: " + hitsB.length);
 
 console.log("TEST refresh offline / errors / unconfigured");
 const offOut = ctx.refresh(inputFor("offline"));
@@ -164,9 +167,86 @@ const offSrc = ctx.refresh({ source: { status: "offline" } });
 validateOutput(offSrc, "source offline");
 check(offSrc.status.state === "offline", "source offline -> offline");
 
+// ------------------------------------------------------------------ pinned primary
+console.log("TEST pinned primary");
+const outPrimary = ctx.refresh({ ...onlineInput, supports_pinned_primary: true });
+validateOutput(outPrimary, "pinned primary");
+check(outPrimary.pinned && outPrimary.pinned.canvas.primary && outPrimary.pinned.canvas.primary.view === "status", "modern host gets pinned primary view");
+check(!out.pinned.canvas.primary, "legacy host pinned canvas omits primary");
+
+// ------------------------------------------------------------------ offline / monitor / launch
+console.log("TEST offline classification + local app launch");
+const monitorWithApp = {
+    ...inputFor("offline"),
+    supportsAppDrop: true,
+    localApps: [{ id: "app-bridge", name: "P2425D Bridge", image: "app:app-bridge" }]
+};
+const monitorOut = ctx.refresh(monitorWithApp);
+validateOutput(monitorOut, "monitor down");
+check(monitorOut.status.label === "显示器未响应", "monitor down label: " + monitorOut.status.label);
+check(!monitorOut.canvas.nodes.some(n => n.hit && n.hit.action === "launch-bridge"), "monitor down does not offer launching bridge");
+check(badOut && badOut.status.label === "桥接返回异常", "bad json label: " + (badOut && badOut.status.label));
+
+const offlineWithApp = {
+    source: { status: "offline" },
+    supportsAppDrop: true,
+    localApps: [
+        { id: "app-notepad", name: "Notepad", image: "app:app-notepad" },
+        { id: "app-edge", name: "P2425D Edge", image: "app:app-edge" },
+        { id: "app-bridge", name: "P2425D Bridge", image: "app:app-bridge" }
+    ]
+};
+const offAppOut = ctx.refresh(offlineWithApp);
+validateOutput(offAppOut, "offline with app");
+check(offAppOut.status.label === "显示桥接未连接", "offline bridge label");
+const launchHit = offAppOut.canvas.nodes.find(n => n.hit && n.hit.action === "launch-bridge");
+check(!!launchHit, "offline canvas shows launch button when authorized app exists");
+check(offAppOut.canvas.nodes.some(n => typeof n.text === "string" && n.text.includes("P2425D Bridge")), "launch button prefers bridge app");
+const launchOut = ctx.action({ ...offlineWithApp, action: { id: "launch-bridge", form: {} } });
+validateOutput(launchOut, "launch action");
+check(launchOut.launchApp === "app-bridge", "launch action returns authorized app id");
+check(typeof launchOut.status.label === "string" && launchOut.status.label.includes("正在启动"), "launch status label: " + launchOut.status.label);
+const offTip = ctx.refresh({ source: { status: "offline" }, supportsAppDrop: true });
+validateOutput(offTip, "offline app drop tip");
+check(offTip.canvas.nodes.some(n => typeof n.text === "string" && n.text.includes("拖到本页")), "offline canvas hints dragging app when none configured");
+const noApp = ctx.action({ ...offlineWithApp, localApps: [{ id: "app-x", name: "Notepad" }], action: { id: "launch-bridge", form: {} } });
+validateOutput(noApp, "launch without matching app");
+check(!noApp.launchApp && !noApp.request, "unrelated local app is not launched");
+
+// ------------------------------------------------------------------ input switch confirmation
+console.log("TEST input switch confirmation");
+const askRes = ctx.action({ ...onlineInput, action: { id: "input-ask-15", form: {} } });
+validateOutput(askRes, "input ask");
+check(!askRes.request && askRes.status.state === "succeeded", "input ask is local confirmation, no POST yet");
+check(Array.isArray(askRes.status.actions) && askRes.status.actions.length === 2, "input ask returns two actions");
+check(askRes.status.actions[0].id === "input-yes-15" && askRes.status.actions[0].label === "确认切换" && askRes.status.actions[1].id === "input-no", "confirm / cancel action ids");
+check(askRes.status.label.includes("DisplayPort") && askRes.canvas.nodes.some(n => typeof n.text === "string" && n.text.includes("DisplayPort")), "confirm prompt names target input");
+const cancelRes = ctx.action({ ...onlineInput, action: { id: "input-no", form: {} } });
+validateOutput(cancelRes, "input cancel");
+check(!cancelRes.request && !cancelRes.status.actions, "cancel returns normal view without POST");
+const yesRes = ctx.action({ ...onlineInput, action: { id: "input-yes-15", form: {} } });
+validateOutput(yesRes, "input confirm");
+check(yesRes.request && yesRes.request.body.action === "input" && yesRes.request.body.code === 15, "confirm sends input action code 15");
+check(yesRes.request && Object.keys(yesRes.request).sort().join(",") === "body,key,method", "input request keys only");
+check(yesRes.status.state === "running" && yesRes.status.label.includes("DisplayPort"), "input pending label: " + yesRes.status.label);
+const inputReceipt = { ok: true, message: "已切换到 DisplayPort", snapshot: { ...JSON.parse(onlineInput.source.text), input: "DisplayPort", input_code: 15 } };
+const afterInput = ctx.action({ ...onlineInput, action: { id: "input-yes-15", lastWrite: { status: 200, body: inputReceipt } } });
+validateOutput(afterInput, "input receipt");
+check(afterInput.status.state === "succeeded" && afterInput.status.label.includes("DisplayPort"), "input receipt label");
+check(afterInput.canvas.nodes.some(n => n.hit && n.hit.action === "input-ask-17") && afterInput.canvas.nodes.some(n => n.text === "接口 DP"), "input chip flips to DP and offers HDMI next");
+const staleAsk = ctx.action({ ...onlineInput, action: { id: "input-ask-17", form: {} } });
+validateOutput(staleAsk, "input ask current");
+check(!staleAsk.request && !staleAsk.status.actions, "asking for current input does nothing");
+const noInputsSnap = { ...JSON.parse(onlineInput.source.text) };
+delete noInputsSnap.inputs;
+const fallbackInput = ctx.refresh({ source: { status: "ready", text: JSON.stringify(noInputsSnap) } });
+validateOutput(fallbackInput, "input fallback");
+check(fallbackInput.canvas.nodes.some(n => n.hit && n.hit.action === "input-ask-15"), "old bridge snapshot falls back to P2425D inputs");
+
 // ------------------------------------------------------------------ action tests
 console.log("TEST action requests");
-for (const id of expectedActions) {
+const directActions = expectedActions.filter(id => !id.startsWith("input-"));
+for (const id of directActions) {
     const res = ctx.action({ ...onlineInput, action: { id, form: {} } });
     validateOutput(res, "request " + id);
     check(res.request && res.request.key === "action" && res.request.method === "POST" && res.request.body && typeof res.request.body === "object", id + ": request envelope");

@@ -3,7 +3,7 @@
   "name": "P2425D 显示控制",
   "titleAccent": "显示控制",
   "author": "P2425D Control",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "api": 1,
   "runtime": "js",
   "entry": "main.js",
@@ -14,7 +14,8 @@
     "status.canvas",
     "action",
     "timer",
-    "island.pinned"
+    "island.pinned",
+    "apps.launch"
   ],
   "permissions": {
     "source.read": "loopback",
@@ -34,6 +35,9 @@
     "components": [
       {
         "type": "canvas"
+      },
+      {
+        "type": "actions"
       }
     ],
     "style": {

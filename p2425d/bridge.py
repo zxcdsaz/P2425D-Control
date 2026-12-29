@@ -4,7 +4,7 @@
 「回环数据源 + 本机动作代理」访问本服务：
 
     GET  /p2425d/status   读取当前画面状态（亮度、对比度、锐度、预设、输入源等）
-    POST /p2425d/action   执行一次受限的写入动作（亮度/对比度/锐度步进、预设、内置场景）
+    POST /p2425d/action   执行一次受限的写入动作（亮度/对比度/锐度步进、预设、内置场景、输入源切换）
 
 服务只监听 127.0.0.1，动作参数经过严格校验，不提供任意命令或文件访问。
 也可以直接运行 `python -m p2425d.bridge`（或 P2425D Bridge.exe）作为独立后台服务。
@@ -257,6 +257,7 @@ class BridgeService:
             "preset_label": preset_label,
             "input": input_label,
             "input_code": input_code,
+            "inputs": [{"code": opt.code, "label": opt.label} for opt in info.inputs],
             "presets": [{"id": item.id, "label": item.label} for item in info.presets],
             "scenes": [{"id": sid, "label": scene.name} for sid, scene in BUILTIN_BY_ID.items()],
             "limits": {
@@ -373,6 +374,48 @@ class BridgeService:
             after[attr] = actual
         return ok, message
 
+    def _do_input_action(self, info: MonitorInfo, code: int, before: dict, after: dict) -> tuple[bool, str]:
+        option = next((opt for opt in info.inputs if opt.code == code), None)
+        if option is None:
+            raise BridgeInputError("当前显示器不支持这个输入源")
+        label = option.label
+        if before.get("input_code") == code:
+            return True, f"当前已经使用 {label}"
+        assert self._device is not None
+        try:
+            self._device.write_vcp(VCP_INPUT, code)
+        except DDCError:
+            self._link_down = True
+            return False, _friendly_error(DDCError())
+        last: VcpReading | None = None
+        link_error = False
+        for attempt in range(6):
+            time.sleep(0.20 if attempt == 0 else 0.16)
+            try:
+                last = self._device.read_vcp(VCP_INPUT, retries=1)
+            except DDCError:
+                link_error = True
+                break
+            if decode_input(last.current, info) == code:
+                break
+        if link_error:
+            # 切到另一路输入后，本机所在输入的 DDC 通道会消失——这通常意味着切换已生效。
+            after["input"] = label
+            after["input_code"] = code
+            after["input_unverified"] = True
+            return True, f"已发送切换到 {label} 的命令；当前接口无响应时请用显示器摇杆切回"
+        if last is None:
+            self._link_down = True
+            return False, "切换输入源后没有读回数值"
+        new_code = decode_input(last.current, info)
+        new_label = next((opt.label for opt in info.inputs if opt.code == new_code), "—")
+        after["input"] = new_label
+        after["input_code"] = new_code
+        after.pop("input_unverified", None)
+        if new_code == code:
+            return True, f"已切换到 {label}"
+        return False, f"显示器仍停留在 {new_label}，输入源没有切换"
+
     def _do_scene_action(self, info: MonitorInfo, scene_id: str, after: dict) -> tuple[bool, str]:
         scene = BUILTIN_BY_ID.get(scene_id)
         if scene is None:
@@ -424,7 +467,7 @@ class BridgeService:
                         "message": "已刷新" if snap.get("ok") else snap.get("error", "刷新失败"),
                         "snapshot": snap,
                     }
-                if action not in ("brightness", "contrast", "sharpness", "preset", "scene"):
+                if action not in ("brightness", "contrast", "sharpness", "preset", "scene", "input"):
                     raise BridgeInputError("不支持的 action")
 
                 before = self.snapshot(0.4)
@@ -448,6 +491,9 @@ class BridgeService:
                     if ok:
                         after["preset"] = item.id
                         after["preset_label"] = item.label
+                elif action == "input":
+                    code = _as_int(payload.get("code"), "code")
+                    ok, message = self._do_input_action(info, code, before, after)
                 else:
                     scene_id = payload.get("id")
                     if not isinstance(scene_id, str):
