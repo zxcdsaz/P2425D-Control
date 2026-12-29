@@ -265,24 +265,34 @@ function buildCanvas(s, opts) {
         max_width: 132
     });
 
-    var nextInput = nextInputOption(s);
-    if (inputLabel && inputLabel !== "—") {
-        var chipLabel = "接口 " + shortInputLabel(inputLabel);
-        var inputChip = { rect: [214, 33, 88, 20], r: 10, fill: "$track", stroke: "$track", width: 1 };
-        if (nextInput) {
-            inputChip.hit = { action: "input-ask-" + nextInput.code };
-            inputChip.hover = { hint: "切换到 " + nextInput.label + "（会先确认）" };
+    var inputs = inputOptions(s).slice(0, 2);
+    if (inputs.length) {
+        var chipX = 204, chipY = 33, chipW = 20, chipGap = 4;
+        var totalW = 98;
+        chipW = (totalW - chipGap * (inputs.length - 1)) / inputs.length;
+        for (var ii = 0; ii < inputs.length; ii++) {
+            var inp = inputs[ii];
+            var ix = chipX + ii * (chipW + chipGap);
+            var isCurrent = typeof s.input_code === "number"
+                ? inp.code === s.input_code
+                : String(inp.label) === String(inputLabel);
+            var chipFill = isCurrent ? "#4DA3FF" : "$track";
+            var chipNode = { rect: [ix, chipY, chipW, 20], r: 10, fill: chipFill, stroke: chipFill, width: 1 };
+            if (!isCurrent) {
+                chipNode.hit = { action: "input-ask-" + inp.code };
+                chipNode.hover = { hint: "切换到 " + inp.label + "（会先确认）" };
+            }
+            nodes.push(chipNode);
+            nodes.push({
+                text: shortInputLabel(inp.label),
+                at: [ix + chipW / 2, 46.5],
+                size: 10.5,
+                weight: isCurrent ? 700 : 600,
+                align: "center",
+                fill: isCurrent ? "#06131F" : "$text",
+                max_width: chipW - 6
+            });
         }
-        nodes.push(inputChip);
-        nodes.push({
-            text: chipLabel,
-            at: [258, 46.5],
-            size: 10.5,
-            weight: 600,
-            align: "center",
-            fill: "$text",
-            max_width: 80
-        });
     }
 
     var pillFill = "$track";

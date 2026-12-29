@@ -134,7 +134,14 @@ const expectedActions = [
     "scene-office", "scene-reading", "scene-cinema", "scene-night", "input-ask-15"
 ].sort();
 check(JSON.stringify(hitsOnline) === JSON.stringify(expectedActions), "hit actions match expected set");
-check(out.canvas.nodes.some(n => n.text === "接口 HDMI" && n.at && n.at[0] === 258), "header shows input chip");
+const inputChipRects = out.canvas.nodes.filter(n => n.rect && n.rect[1] === 33 && n.rect[3] === 20 && n.rect[2] === 47);
+check(inputChipRects.length === 2, "header shows two input chips side by side");
+const dpChip = inputChipRects.find(n => n.rect[0] === 204);
+const hdmiChip = inputChipRects.find(n => n.rect[0] === 255);
+check(dpChip && dpChip.fill === "$track" && dpChip.hit && dpChip.hit.action === "input-ask-15", "inactive DP chip is clickable to switch");
+check(hdmiChip && hdmiChip.fill === "#4DA3FF" && !hdmiChip.hit, "active HDMI chip highlighted and not clickable");
+check(out.canvas.nodes.some(n => n.text === "DP" && n.at && Math.abs(n.at[0] - 227.5) < 0.6 && n.fill === "$text"), "DP chip label shown");
+check(out.canvas.nodes.some(n => n.text === "HDMI" && n.at && Math.abs(n.at[0] - 278.5) < 0.6 && n.fill === "#06131F"), "active HDMI chip label highlighted");
 check(out.canvas.nodes.some(n => n.text === "2560×1440 · 标准"), "header subtitle keeps resolution and preset");
 check(out.pinned && out.pinned.canvas && out.pinned.canvas.nodes.some(n => n.text === "59%"), "pinned brightness 59%");
 check(out.canvas.nodes.some(n => n.text === "59%" && n.id === "value-brightness"), "brightness value text");
@@ -233,7 +240,11 @@ const inputReceipt = { ok: true, message: "已切换到 DisplayPort", snapshot: 
 const afterInput = ctx.action({ ...onlineInput, action: { id: "input-yes-15", lastWrite: { status: 200, body: inputReceipt } } });
 validateOutput(afterInput, "input receipt");
 check(afterInput.status.state === "succeeded" && afterInput.status.label.includes("DisplayPort"), "input receipt label");
-check(afterInput.canvas.nodes.some(n => n.hit && n.hit.action === "input-ask-17") && afterInput.canvas.nodes.some(n => n.text === "接口 DP"), "input chip flips to DP and offers HDMI next");
+const dpAfter = afterInput.canvas.nodes.find(n => n.rect && n.rect[0] === 204 && n.rect[1] === 33 && n.rect[2] === 47);
+const hdmiAfter = afterInput.canvas.nodes.find(n => n.rect && n.rect[0] === 255 && n.rect[1] === 33 && n.rect[2] === 47);
+check(dpAfter && dpAfter.fill === "#4DA3FF" && !dpAfter.hit, "DP chip becomes active after receipt");
+check(hdmiAfter && hdmiAfter.fill === "$track" && hdmiAfter.hit && hdmiAfter.hit.action === "input-ask-17", "HDMI chip becomes clickable target after receipt");
+check(afterInput.canvas.nodes.some(n => n.text === "DP" && n.fill === "#06131F") && afterInput.canvas.nodes.some(n => n.text === "HDMI" && n.fill === "$text"), "chip labels reflect active DP state");
 const staleAsk = ctx.action({ ...onlineInput, action: { id: "input-ask-17", form: {} } });
 validateOutput(staleAsk, "input ask current");
 check(!staleAsk.request && !staleAsk.status.actions, "asking for current input does nothing");
@@ -241,7 +252,9 @@ const noInputsSnap = { ...JSON.parse(onlineInput.source.text) };
 delete noInputsSnap.inputs;
 const fallbackInput = ctx.refresh({ source: { status: "ready", text: JSON.stringify(noInputsSnap) } });
 validateOutput(fallbackInput, "input fallback");
-check(fallbackInput.canvas.nodes.some(n => n.hit && n.hit.action === "input-ask-15"), "old bridge snapshot falls back to P2425D inputs");
+check(fallbackInput.canvas.nodes.filter(n => n.rect && n.rect[1] === 33 && n.rect[3] === 20 && n.rect[2] === 47).length === 2, "old bridge snapshot falls back to two P2425D input chips");
+const fallbackDp = fallbackInput.canvas.nodes.find(n => n.rect && n.rect[0] === 204 && n.rect[1] === 33 && n.rect[2] === 47);
+check(fallbackDp && fallbackDp.hit && fallbackDp.hit.action === "input-ask-15", "fallback inputs still allow switching to DP");
 
 // ------------------------------------------------------------------ action tests
 console.log("TEST action requests");
